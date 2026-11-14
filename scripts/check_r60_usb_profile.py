@@ -3,7 +3,7 @@
 
 Text-level on purpose: it runs in CI before the firmware matrix. The
 expanded config and the compiled sdkconfig are checked by
-scripts/build_r60_candidate.py. ``--self-test`` proves the failure path
+mmwave-workspace/scripts/build_r60_candidate.py. ``--self-test`` proves the failure path
 without touching the tree.
 """
 
