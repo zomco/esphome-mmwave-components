@@ -1,8 +1,8 @@
-# R60ABD1 radar definition, shared by every consumer.
+# R60ABD1 radar definition for consumers that use serial Improv without MWCP.
 #
-# Included by tests/r60abd1-esp32c3.yaml (standalone firmware, and via
-# that the factory build users flash) and by the workspace's
-# esphome-config/r60abd1-esp32c3.yaml. Edit here once.
+# Shipped R60 firmware and workspace local tests use r60abd1_mwcp.yaml.
+# Keep radar entities aligned between these cores; their USB ownership and
+# calibration write paths intentionally differ.
 #
 # Carries no board, networking or external_components block on purpose:
 # each consumer supplies its own, and two declarations of the same key

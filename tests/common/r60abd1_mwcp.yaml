@@ -3,9 +3,9 @@
 # _device.yaml without serial Improv, because native USB belongs to MWCP.
 # Calibration writes go through host_link rather than straight to the radar.
 #
-# Included by tests/r60abd1-esp32c3.yaml and the host profiles.
-# The workspace esphome-config stays on tests/common/r60abd1.yaml, which
-# still has serial Improv. Do not point that production file here.
+# Included by tests/r60abd1-esp32c3.yaml, the host profiles and the workspace
+# local R60 test config. Consumers must load mmwave_host as host_link and
+# reserve native USB for MWCP (no serial Improv or serial logger output).
 #
 # Carries no board, networking or external_components block on purpose:
 # each consumer supplies its own, and two declarations of the same key
