@@ -64,6 +64,7 @@ class MwcpHost : public Component {
   bool prefs_ready_{false};
   char boot_id_[33]{};
   char device_id_[16]{};
+  char mac_address_[18]{};
   mwcp_host::ScanOwner scan_owner_{};
   bool scan_completion_registered_{false};
   text::Text *area_text_[3]{};
@@ -92,6 +93,7 @@ class MwcpHost : public Component {
   char live_ssid_[33]{};
   char live_ip_[40]{};
   volatile int live_rssi_{0};
+  volatile int live_channel_{0};
   volatile bool have_rssi_{false};
   char wanted_ssid_[33]{};
   char saved_ssid_[33]{};

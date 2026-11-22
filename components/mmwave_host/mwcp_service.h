@@ -86,6 +86,9 @@ struct Identity {
   const char *build_profile;
   const char *cap_revision;
   int max_targets;
+  const char *chip_model = nullptr;
+  const char *mac_address = nullptr;
+  const char *wifi_band = nullptr;
 };
 
 struct LegacyInstall {
@@ -162,7 +165,7 @@ class Service {
   /// device reported "disconnected" forever because only the provision flow
   /// ever updated them (G2 hardware finding F-8). Skipped while a provision
   /// job or a component scan owns the transitional state.
-  void note_wifi_state(bool connected, const char *ssid, const char *ip, bool rssi_known, int rssi);
+  void note_wifi_state(bool connected, const char *ssid, const char *ip, bool rssi_known, int rssi, int channel = 0);
 
  private:
   struct Replay {
@@ -280,6 +283,7 @@ class Service {
   char wifi_ip_[40] = "null";
   int wifi_rssi_ = 0;
   bool wifi_rssi_known_ = false;
+  int wifi_channel_ = 0;
   char wifi_error_[32] = "null";
   char saved_ssid_[33]{};
   char saved_pass_[65]{};

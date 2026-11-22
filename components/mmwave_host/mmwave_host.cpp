@@ -25,6 +25,7 @@
 #include "esp_mac.h"
 #include "esp_random.h"
 #include "esp_system.h"
+#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -262,7 +263,7 @@ bool MwcpHost::rollback_wifi(void *user) {
 
 void MwcpHost::setup() {
   uint8_t mac[6]{};
-  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  const bool mac_known = esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK;
   uint32_t r0 = esp_random();
   uint32_t r1 = esp_random();
   uint16_t r2 = static_cast<uint16_t>(esp_random());
@@ -283,6 +284,15 @@ void MwcpHost::setup() {
   snprintf(device_id_, sizeof(device_id_), "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   mwcp_host::Identity id{};
   id.device_id = device_id_;
+  snprintf(mac_address_, sizeof(mac_address_), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4],
+           mac[5]);
+  id.mac_address = mac_known ? mac_address_ : nullptr;
+#ifdef CONFIG_IDF_TARGET
+  id.chip_model = CONFIG_IDF_TARGET;
+#endif
+#ifdef CONFIG_IDF_TARGET_ESP32C3
+  id.wifi_band = "2.4 GHz";
+#endif
   id.configured_model = "r60abd1";
   id.dimension = "2D";
 #ifdef ESPHOME_PROJECT_VERSION
@@ -428,8 +438,11 @@ void MwcpHost::sample_wifi_state_() {
   if (service_.scan_pending())
     return;
   char ssid[33]{};
-  wifi->wifi_ssid_to(ssid);
-  const int rssi = wifi->wifi_rssi();
+  wifi_ap_record_t ap{};
+  if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK)
+    return;
+  memcpy(ssid, ap.ssid, sizeof(ap.ssid));
+  const int rssi = ap.rssi;
   char ip[40] = "null";
   const auto ips = wifi->wifi_sta_ip_addresses();
   if (!ips.empty()) {
@@ -442,6 +455,7 @@ void MwcpHost::sample_wifi_state_() {
   memcpy(live_ssid_, ssid, sizeof(live_ssid_));
   strlcpy(live_ip_, ip, sizeof(live_ip_));
   live_rssi_ = rssi;
+  live_channel_ = ap.primary;
   have_rssi_ = true;
   portEXIT_CRITICAL(&wifi_cache_mux_);
 }
@@ -574,16 +588,19 @@ void MwcpHost::loop() {
     char live_ssid[33];
     char live_ip[40];
     int live_rssi = 0;
+    int live_channel = 0;
     bool rssi_known = false;
     portENTER_CRITICAL(&wifi_cache_mux_);
     memcpy(live_ssid, live_ssid_, sizeof(live_ssid));
     strlcpy(live_ip, live_ip_, sizeof(live_ip));
     if (live_connected && have_rssi_) {
       live_rssi = live_rssi_;
+      live_channel = live_channel_;
       rssi_known = true;
     }
     portEXIT_CRITICAL(&wifi_cache_mux_);
-    service_.note_wifi_state(live_connected, live_ssid, live_connected ? live_ip : "null", rssi_known, live_rssi);
+    service_.note_wifi_state(live_connected, live_ssid, live_connected ? live_ip : "null", rssi_known, live_rssi,
+                             live_channel);
   }
   int n = usb_serial_jtag_read_bytes(rx_, sizeof(rx_), 0);
   if (n > 0)

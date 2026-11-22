@@ -660,6 +660,7 @@ void Service::begin(const Identity &id, const char *boot_id) {
   wifi_ssid_[0] = 0;
   strcpy(wifi_ip_, "null");
   wifi_rssi_known_ = false;
+  wifi_channel_ = 0;
   strcpy(wifi_error_, "null");
 }
 
@@ -1033,7 +1034,8 @@ int Service::count_records() const {
   return n;
 }
 
-void Service::note_wifi_state(bool connected, const char *ssid, const char *ip, bool rssi_known, int rssi) {
+void Service::note_wifi_state(bool connected, const char *ssid, const char *ip, bool rssi_known, int rssi,
+                              int channel) {
   for (int i = 0; i < kJobCap; i++) {
     if (jobs_[i].used && jobs_[i].active) {
       if (strcmp(jobs_[i].action_id, "wifi.provision") == 0)
@@ -1042,6 +1044,7 @@ void Service::note_wifi_state(bool connected, const char *ssid, const char *ip, 
   }
   if (have_wifi_ && scan_job_[0] && scan_pending_)
     return;  // scan bookkeeping restores the state itself on completion
+  wifi_channel_ = connected && channel > 0 && channel <= 196 ? channel : 0;
   const char *state = connected ? "connected" : "disconnected";
   const bool changed = strcmp(wifi_state_, state) != 0 || strcmp(wifi_ssid_, ssid ? ssid : "") != 0 ||
                        strcmp(wifi_ip_, ip ? ip : "null") != 0 || wifi_rssi_known_ != rssi_known;
@@ -1947,6 +1950,14 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
                        id_.device_id, boot_id_, id_.configured_model, id_.dimension, id_.firmware_version, id_.git_sha,
                        id_.release_channel, id_.build_profile);
     }
+    if (id_.chip_model && id_.mac_address && wrote >= 2 && static_cast<size_t>(wrote) < cap) {
+      char chip[80], mac[40];
+      if (json_escape(id_.chip_model, chip, sizeof(chip)) && json_escape(id_.mac_address, mac, sizeof(mac))) {
+        const size_t offset = static_cast<size_t>(wrote) - 2;
+        wrote = static_cast<int>(offset) +
+                snprintf(out + offset, cap - offset, ",\"chip_model\":\"%s\",\"mac_address\":\"%s\"}}", chip, mac);
+      }
+    }
   } else if (code == 0x0012) {
     const char *link = "waiting";
     unsigned long last = 0;
@@ -2184,6 +2195,7 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
             strncpy(saved_pass_, password, sizeof(saved_pass_) - 1);
             memset(password, 0, sizeof(password));
             strcpy(wifi_state_, "connecting");
+            wifi_channel_ = 0;
             provision_deadline_ms_ = now_ms + 60000;
             strncpy(provision_ssid_, wifi_ssid_, sizeof(provision_ssid_) - 1);
             strcpy(wifi_error_, "null");
@@ -2253,10 +2265,13 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
       wrote = snprintf(out, cap, "{\"ok\":true,\"result\":%s}", job_json);
     }
   } else if (code == 0x0050) {
+    char ssid_escaped[200];
+    if (!json_escape(wifi_ssid_, ssid_escaped, sizeof(ssid_escaped)))
+      ssid_escaped[0] = 0;
     wrote = snprintf(
         out, cap,
         "{\"ok\":true,\"result\":{\"state\":\"%s\",\"ssid\":\"%s\",\"ip\":%s,\"rssi_dbm\":%s,\"last_error\":%s}}",
-        wifi_state_, wifi_ssid_, strcmp(wifi_ip_, "null") == 0 ? "null" : wifi_ip_, wifi_rssi_known_ ? "0" : "null",
+        wifi_state_, ssid_escaped, strcmp(wifi_ip_, "null") == 0 ? "null" : wifi_ip_, wifi_rssi_known_ ? "0" : "null",
         strcmp(wifi_error_, "null") == 0 ? "null" : wifi_error_);
     if (strcmp(wifi_ip_, "null") != 0 || wifi_rssi_known_ || strcmp(wifi_error_, "null") != 0) {
       char rssi[16] = "null";
@@ -2268,12 +2283,26 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
       wrote = snprintf(
           out, cap,
           "{\"ok\":true,\"result\":{\"state\":\"%s\",\"ssid\":\"%s\",\"ip\":%s,\"rssi_dbm\":%s,\"last_error\":%s}}",
-          wifi_state_, wifi_ssid_, strcmp(wifi_ip_, "null") == 0 ? "null" : wifi_ip_, rssi, err);
+          wifi_state_, ssid_escaped, strcmp(wifi_ip_, "null") == 0 ? "null" : wifi_ip_, rssi, err);
       if (strcmp(wifi_ip_, "null") != 0) {
         wrote = snprintf(out, cap,
                          "{\"ok\":true,\"result\":{\"state\":\"%s\",\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi_dbm\":%s,"
                          "\"last_error\":%s}}",
-                         wifi_state_, wifi_ssid_, wifi_ip_, rssi, err);
+                         wifi_state_, ssid_escaped, wifi_ip_, rssi, err);
+      }
+    }
+    if (id_.mac_address && wrote >= 2 && static_cast<size_t>(wrote) < cap) {
+      char mac[40], band[40] = "null", channel[12] = "null";
+      if (wifi_channel_ > 0 && strcmp(wifi_state_, "connected") == 0) {
+        snprintf(channel, sizeof(channel), "%d", wifi_channel_);
+        if (id_.wifi_band)
+          snprintf(band, sizeof(band), "\"%s\"", id_.wifi_band);
+      }
+      if (json_escape(id_.mac_address, mac, sizeof(mac))) {
+        const size_t offset = static_cast<size_t>(wrote) - 2;
+        wrote = static_cast<int>(offset) + snprintf(out + offset, cap - offset,
+                                                    ",\"mac_address\":\"%s\",\"band\":%s,\"channel\":%s}}", mac, band,
+                                                    channel);
       }
     }
   } else if (code == 0x0030) {

@@ -105,7 +105,35 @@ static void call(mwcp_host::Service &svc, uint32_t now, uint32_t session, uint32
       svc.handle(now, session, req, code, reinterpret_cast<const uint8_t *>(json), std::strlen(json), out, cap, sid);
 }
 
+static void test_network_metadata() {
+  mwcp_host::Service svc;
+  auto id = ident();
+  id.chip_model = "esp32c3";
+  id.mac_address = "00:11:22:33:44:55";
+  id.wifi_band = "2.4 GHz";
+  svc.begin(id, "0123456789abcdef0123456789abcdef");
+  char out[2048];
+  uint32_t sid = 0;
+  bool sent = false;
+  call(svc, 1000, 0, 1, 0x0001,
+       "{\"client\":{\"name\":\"test\",\"version\":\"1\"},\"nonce\":\"0123456789abcdef0123456789abcdef\","
+       "\"protocol\":{\"major\":1,\"minor_max\":0},\"max_payload\":4096}",
+       out, sizeof(out), &sid, &sent);
+  call(svc, 2000, sid, 2, 0x0010, "{}", out, sizeof(out), &sid, &sent);
+  expect(sent && std::strstr(out, "\"chip_model\":\"esp32c3\""), "reported chip model");
+  expect(std::strstr(out, "\"mac_address\":\"00:11:22:33:44:55\""), "reported station MAC");
+  svc.note_wifi_state(true, "Lab", "192.168.1.50", true, -45, 6);
+  call(svc, 3000, sid, 3, 0x0050, "{}", out, sizeof(out), &sid, &sent);
+  expect(sent && std::strstr(out, "\"band\":\"2.4 GHz\""), "connected radio band");
+  expect(std::strstr(out, "\"channel\":6"), "connected radio channel");
+  expect(std::strstr(out, "\"rssi_dbm\":-45"), "connected RSSI retained");
+  svc.note_wifi_state(false, "", "null", false, 0);
+  call(svc, 4000, sid, 4, 0x0050, "{}", out, sizeof(out), &sid, &sent);
+  expect(std::strstr(out, "\"band\":null,\"channel\":null"), "disconnect clears radio metadata");
+}
+
 int main() {
+  test_network_metadata();
   MemStore mem{};
   WifiFake wifi{};
   wifi.persist_ok = true;
