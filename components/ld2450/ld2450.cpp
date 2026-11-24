@@ -356,6 +356,44 @@ void LD2450Component::dispatch_data_frame_() {
     }
   }
 
+  {
+    mwcp_host::MwcpSample sample;
+    sample.sample_ms = millis();
+    sample.has_presence = true;
+    int count = 0;
+    bool any_active = false;
+    for (uint8_t i = 0; i < MAX_TARGETS && count < mwcp_host::kRadarTargetCap; i++) {
+      const uint8_t *p = data_buf_ + i * TARGET_BYTES;
+      const int16_t x_mm = decode_coord(p[0], p[1]);
+      const int16_t y_mm = decode_coord(p[2], p[3]);
+      const int16_t speed = decode_speed(p[4], p[5]);
+      if (x_mm == 0 && y_mm == 0)
+        continue;
+      any_active = true;
+      auto &slot = sample.targets[count];
+      slot.slot = i;
+      slot.xy = true;
+      slot.local_x_cm = x_mm / 10.0f;
+      slot.local_y_cm = y_mm / 10.0f;
+      slot.has_speed = true;
+      slot.speed_cm_s = static_cast<float>(speed);
+      const auto res = apply(slot.local_x_cm, slot.local_y_cm, rotation_, cal_);
+      slot.has_room = true;
+      slot.room_x_cm = res.room.x;
+      slot.room_y_cm = res.room.y;
+      slot.in_boundary = res.in_boundary;
+      if (count == 0) {
+        sample.has_distance = true;
+        const float dist = std::sqrt(slot.local_x_cm * slot.local_x_cm + slot.local_y_cm * slot.local_y_cm);
+        sample.distance_cm = static_cast<uint16_t>(dist);
+      }
+      count++;
+    }
+    sample.target_count = count;
+    sample.presence = any_active;
+    emit_mwcp_(sample);
+  }
+
   ESP_LOGV(TAG, "Data frame: %s", any_present ? "targets detected" : "no targets");
 }
 

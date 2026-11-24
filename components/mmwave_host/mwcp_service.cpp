@@ -532,6 +532,144 @@ const char *kActions[] = {
     "\"deadline_ms\":2000}",
 };
 
+}  // namespace
+
+bool Service::config_key_ok(const char *key) const {
+  if (id_.features == 0 || id_.features == MWCP_CAP_R60)
+    return true;
+  if (strncmp(key, "install.", 8) == 0)
+    return (id_.features & MWCP_CAP_INSTALL) != 0;
+  if (strcmp(key, "geometry.boundary_cm") == 0)
+    return (id_.features & MWCP_CAP_BOUNDARY) != 0;
+  if (strcmp(key, "areas.definitions") == 0)
+    return (id_.features & MWCP_CAP_AREAS) != 0;
+  return false;
+}
+
+int Service::catalog_count(uint16_t code) const {
+  if (code == 0x0040) {
+    const bool reset = id_.features == 0 || (id_.features & MWCP_CAP_RESET) != 0;
+    return reset ? 2 : 1;
+  }
+  return 19;
+}
+
+const char *Service::catalog_item(uint16_t code, int index) const {
+  const bool legacy = id_.features == 0 || id_.features == MWCP_CAP_R60;
+  if (code == 0x0040)
+    return kActions[index];
+  if (legacy)
+    return kCaps[index];
+  static char buf[700];
+  const auto on = [&](uint32_t bit) { return (id_.features & bit) != 0; };
+  const int mt = id_.max_targets > 0 ? id_.max_targets : 1;
+  auto yn = [](bool v) { return v ? "true" : "false"; };
+  switch (index) {
+    case 0:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"feature\",\"id\":\"presence\",\"supported\":%s,\"expected_interval_ms\":null,"
+               "\"stale_after_ms\":null}",
+               yn(on(MWCP_CAP_PRESENCE)));
+      break;
+    case 1:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"feature\",\"id\":\"distance.cm\",\"supported\":%s,\"unit\":\"cm\",\"minimum\":0,"
+               "\"maximum\":65535,\"expected_interval_ms\":null,\"stale_after_ms\":null}",
+               yn(on(MWCP_CAP_DISTANCE)));
+      break;
+    case 2:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"feature\",\"id\":\"position.xy\",\"supported\":%s,\"max_targets\":%d,"
+               "\"target_id_stable\":false,\"expected_interval_ms\":null,\"stale_after_ms\":null}",
+               yn(on(MWCP_CAP_XY)), on(MWCP_CAP_XY) ? mt : 0);
+      break;
+    case 3:
+      snprintf(
+          buf, sizeof(buf),
+          "{\"kind\":\"feature\",\"id\":\"diagnostics.local_z\",\"supported\":%s,\"unit\":\"cm\",\"minimum\":-32767,"
+          "\"maximum\":32767,\"expected_interval_ms\":null,\"stale_after_ms\":null}",
+          yn(on(MWCP_CAP_Z)));
+      break;
+    case 4:
+      return kCaps[4];
+    case 5:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"feature\",\"id\":\"motion.state\",\"supported\":%s,\"minimum\":0,\"maximum\":3}",
+               yn(on(MWCP_CAP_MOTION)));
+      break;
+    case 6:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"feature\",\"id\":\"body.movement\",\"supported\":%s,\"minimum\":0,\"maximum\":100,"
+               "\"expected_interval_ms\":null}",
+               yn(on(MWCP_CAP_BODY)));
+      break;
+    case 7:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"metric\",\"id\":\"breath_rate\",\"supported\":%s,\"unit\":\"1/min\",\"minimum\":0,"
+               "\"maximum\":35,\"expected_interval_ms\":null,\"medical\":false}",
+               yn(on(MWCP_CAP_BREATH)));
+      break;
+    case 8:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"metric\",\"id\":\"heart_rate\",\"supported\":%s,\"unit\":\"bpm\",\"minimum\":60,"
+               "\"maximum\":120,\"expected_interval_ms\":null,\"medical\":false}",
+               yn(on(MWCP_CAP_HEART)));
+      break;
+    case 9:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"feature\",\"id\":\"sleep.state\",\"supported\":%s,\"expected_interval_ms\":null,"
+               "\"stale_after_ms\":null}",
+               yn(on(MWCP_CAP_SLEEP)));
+      break;
+    case 10:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"feature\",\"id\":\"areas.occupancy\",\"supported\":%s,\"max_targets\":%d}",
+               yn(on(MWCP_CAP_AREAS)), mt);
+      break;
+    case 11:
+    case 12:
+    case 13:
+    case 14:
+    case 15:
+    case 16: {
+      const char *ids[] = {"install.x_cm",    "install.y_cm",      "install.z_cm",
+                           "install.yaw_deg", "install.pitch_deg", "install.roll_deg"};
+      const char *labels[] = {"install.x", "install.y", "install.z", "install.yaw", "install.pitch", "install.roll"};
+      const char *units[] = {"cm", "cm", "cm", "deg", "deg", "deg"};
+      const int mins[] = {-2000, -2000, 50, -180, -90, -90};
+      const int maxs[] = {2000, 2000, 600, 180, 90, 90};
+      const char *steps[] = {"1", "1", "1", "0.1", "0.5", "0.5"};
+      const int i = index - 11;
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"config\",\"id\":\"%s\",\"type\":\"number\",\"unit\":\"%s\",\"minimum\":%d,"
+               "\"maximum\":%d,\"step\":%s,\"writable\":%s,\"domain\":\"host\","
+               "\"label_key\":\"%s\",\"restart_required\":false}",
+               ids[i], units[i], mins[i], maxs[i], steps[i], yn(on(MWCP_CAP_INSTALL)), labels[i]);
+      break;
+    }
+    case 17:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"config\",\"id\":\"geometry.boundary_cm\",\"type\":\"array\",\"unit\":\"cm\","
+               "\"writable\":%s,\"domain\":\"host\",\"label_key\":\"geometry.boundary\","
+               "\"restart_required\":false,\"schema_id\":\"polygon.xy.v1\",\"min_items\":3,\"max_items\":64}",
+               yn(on(MWCP_CAP_BOUNDARY)));
+      break;
+    case 18:
+      snprintf(buf, sizeof(buf),
+               "{\"kind\":\"config\",\"id\":\"areas.definitions\",\"type\":\"array\",\"unit\":\"cm\","
+               "\"writable\":%s,\"domain\":\"host\",\"label_key\":\"areas.definitions\","
+               "\"restart_required\":false,\"schema_id\":\"r60.areas.v1\",\"min_items\":0,\"max_items\":3}",
+               yn(on(MWCP_CAP_AREAS)));
+      break;
+    default:
+      buf[0] = 0;
+      break;
+  }
+  return buf;
+}
+
+namespace {
+
 bool allowed_key(const char *k, size_t n, const char *const *list) {
   for (int i = 0; list[i]; i++) {
     if (strlen(list[i]) == n && memcmp(list[i], k, n) == 0)
@@ -641,6 +779,16 @@ bool commit_area_view(char *published, size_t published_cap, char *global_value,
   memcpy(published, committed, strlen(committed) + 1);
   memcpy(global_value, committed, strlen(committed) + 1);
   return true;
+}
+
+bool publish_area_source(char *published, size_t published_cap, char *global_value, size_t global_cap, bool durable,
+                         const char *committed, const char *existing_global) {
+  if (!published || !global_value)
+    return false;
+  if (!durable && (committed == nullptr || committed[0] == 0) && existing_global != nullptr && existing_global[0] != 0)
+    return false;
+  return commit_area_view(published, published_cap, global_value, global_cap, true,
+                          committed != nullptr ? committed : "");
 }
 
 void Service::begin(const Identity &id, const char *boot_id) {
@@ -883,52 +1031,61 @@ bool Service::export_area_text(uint8_t slot, char *out, size_t cap) const {
   return true;
 }
 
+static bool parse_area_points(const char *text, int *xs, int *ys, int *n_out) {
+  *n_out = 0;
+  if (!text || !text[0])
+    return true;
+  const char *p = text;
+  int n = 0;
+  while (*p) {
+    if (n >= 12)
+      return false;
+    char *e1 = nullptr;
+    double x = strtod(p, &e1);
+    if (e1 == p || *e1 != ',')
+      return false;
+    char *e2 = nullptr;
+    double y = strtod(e1 + 1, &e2);
+    if (e2 == e1 + 1)
+      return false;
+    if (x != x || y != y || x < -2000.0 || x > 2000.0 || y < -2000.0 || y > 2000.0)
+      return false;
+    int ix = static_cast<int>(x >= 0 ? x + 0.5 : x - 0.5);
+    int iy = static_cast<int>(y >= 0 ? y + 0.5 : y - 0.5);
+    double dx = x - ix;
+    double dy = y - iy;
+    if (dx < 0)
+      dx = -dx;
+    if (dy < 0)
+      dy = -dy;
+    if (dx > 0.0001 || dy > 0.0001)
+      return false;
+    xs[n] = ix;
+    ys[n] = iy;
+    n++;
+    if (*e2 == ';')
+      p = e2 + 1;
+    else if (*e2 == 0)
+      break;
+    else
+      return false;
+    if (*p == 0)
+      break;
+  }
+  if (n < 3)
+    return false;
+  *n_out = n;
+  return true;
+}
+
 bool Service::apply_area_text(uint8_t slot, const char *text, uint32_t now_ms) {
   if (slot > 2)
     return false;
   int xs[12];
   int ys[12];
   int n = 0;
-  if (text && text[0]) {
-    const char *p = text;
-    while (*p) {
-      if (n >= 12)
-        return false;
-      char *e1 = nullptr;
-      double x = strtod(p, &e1);
-      if (e1 == p || *e1 != ',')
-        return false;
-      char *e2 = nullptr;
-      double y = strtod(e1 + 1, &e2);
-      if (e2 == e1 + 1)
-        return false;
-      if (x != x || y != y || x < -2000.0 || x > 2000.0 || y < -2000.0 || y > 2000.0)
-        return false;
-      int ix = static_cast<int>(x >= 0 ? x + 0.5 : x - 0.5);
-      int iy = static_cast<int>(y >= 0 ? y + 0.5 : y - 0.5);
-      double dx = x - ix;
-      double dy = y - iy;
-      if (dx < 0)
-        dx = -dx;
-      if (dy < 0)
-        dy = -dy;
-      if (dx > 0.0001 || dy > 0.0001)
-        return false;
-      xs[n] = ix;
-      ys[n] = iy;
-      n++;
-      if (*e2 == ';')
-        p = e2 + 1;
-      else if (*e2 == 0)
-        break;
-      else
-        return false;
-      if (*p == 0)
-        break;
-    }
-    if (n < 3)
-      return false;
-  }
+  if (!parse_area_points(text, xs, ys, &n))
+    return false;
   // Static scratch: HA text callbacks and the MWCP dispatch path both reach
   // this from the 3.5 KiB main task stack; single-threaded, written first.
   static char body[2048];
@@ -1005,6 +1162,22 @@ void Service::export_boundary(int16_t *xy, int *n) const {
     xy[i * 2] = boundary_[i].x;
     xy[i * 2 + 1] = boundary_[i].y;
   }
+}
+
+bool Service::export_boundary_text(char *out, size_t cap) const {
+  if (!out || cap == 0)
+    return false;
+  out[0] = 0;
+  if (!boundary_set_ || boundary_n_ == 0)
+    return true;
+  size_t used = 0;
+  for (int i = 0; i < boundary_n_; i++) {
+    const int wr = snprintf(out + used, cap - used, "%s%d,%d", i ? ";" : "", boundary_[i].x, boundary_[i].y);
+    if (wr < 0 || static_cast<size_t>(wr) >= cap - used)
+      return false;
+    used += static_cast<size_t>(wr);
+  }
+  return true;
 }
 
 uint64_t Service::revision_u64() const {
@@ -1399,6 +1572,58 @@ bool Service::persist_config() {
   return true;
 }
 
+bool Service::commit_polygon_text(const char *text, uint32_t now_ms, char *published, size_t cap) {
+  static char changes[640];
+  bool ok = false;
+  if (!text || !text[0]) {
+    ok = apply_ha_changes("{\"geometry.boundary_cm\":null}", now_ms);
+  } else {
+    static char poly[520];
+    poly[0] = 0;
+    const char *p = text;
+    int n = 0;
+    bool parsed = true;
+    while (*p && n < 64) {
+      char *e1 = nullptr;
+      double x = strtod(p, &e1);
+      if (e1 == p || *e1 != ',') {
+        parsed = false;
+        break;
+      }
+      char *e2 = nullptr;
+      double y = strtod(e1 + 1, &e2);
+      if (e2 == e1 + 1) {
+        parsed = false;
+        break;
+      }
+      char pair[32];
+      snprintf(pair, sizeof(pair), "%s[%.4g,%.4g]", n ? "," : "", x, y);
+      if (strlen(poly) + strlen(pair) >= sizeof(poly)) {
+        parsed = false;
+        break;
+      }
+      strcat(poly, pair);
+      n++;
+      p = (*e2 == ';') ? e2 + 1 : e2;
+      if (*p == 0)
+        break;
+      if (p == e2) {
+        parsed = false;
+        break;
+      }
+    }
+    if (!parsed || n < 3) {
+      ok = false;
+    } else {
+      snprintf(changes, sizeof(changes), "{\"geometry.boundary_cm\":[%s]}", poly);
+      ok = apply_ha_changes(changes, now_ms);
+    }
+  }
+  if (published != nullptr && cap > 0)
+    export_boundary_text(published, cap);
+  return ok;
+}
+
 bool Service::migrate_legacy(const LegacyInstall &legacy) {
   if (strcmp(storage_, "recovery_required") == 0)
     return false;
@@ -1410,6 +1635,43 @@ bool Service::migrate_legacy(const LegacyInstall &legacy) {
         return false;
     }
   }
+  Area staged[3];
+  memset(staged, 0, sizeof(staged));
+  for (int s = 0; s < 3; s++) {
+    int xs[12];
+    int ys[12];
+    int n = 0;
+    if (!parse_area_points(legacy.area_text[s], xs, ys, &n)) {
+      strcpy(storage_, "degraded");
+      return false;
+    }
+    if (n == 0)
+      continue;
+    staged[s].used = true;
+    staged[s].slot = static_cast<uint8_t>(s);
+    staged[s].enabled = true;
+    snprintf(staged[s].name, sizeof(staged[s].name), "area%u", static_cast<unsigned>(s));
+    staged[s].n = static_cast<uint8_t>(n);
+    for (int p = 0; p < n; p++) {
+      staged[s].points[p].x = static_cast<int16_t>(xs[p]);
+      staged[s].points[p].y = static_cast<int16_t>(ys[p]);
+    }
+  }
+  const int32_t saved_x = x_cm_;
+  const int32_t saved_y = y_cm_;
+  const int32_t saved_z = z_cm_;
+  const int16_t saved_yaw = yaw_tenth_;
+  const int16_t saved_pitch = pitch_half_;
+  const int16_t saved_roll = roll_half_;
+  const bool saved_boundary = boundary_set_;
+  const uint8_t saved_bn = boundary_n_;
+  Point saved_pts[64];
+  memcpy(saved_pts, boundary_, sizeof(saved_pts));
+  Area saved_areas[3];
+  memcpy(saved_areas, areas_, sizeof(saved_areas));
+  char saved_rev[24];
+  strncpy(saved_rev, revision_, sizeof(saved_rev) - 1);
+  saved_rev[sizeof(saved_rev) - 1] = 0;
   x_cm_ = static_cast<int32_t>(legacy.x);
   y_cm_ = static_cast<int32_t>(legacy.y);
   z_cm_ = static_cast<int32_t>(legacy.z);
@@ -1422,8 +1684,41 @@ bool Service::migrate_legacy(const LegacyInstall &legacy) {
     boundary_[i].x = legacy.polygon_xy[i * 2];
     boundary_[i].y = legacy.polygon_xy[i * 2 + 1];
   }
+  memcpy(areas_, staged, sizeof(areas_));
   strcpy(revision_, "1");
-  return persist_config();
+  if (!persist_config()) {
+    x_cm_ = saved_x;
+    y_cm_ = saved_y;
+    z_cm_ = saved_z;
+    yaw_tenth_ = saved_yaw;
+    pitch_half_ = saved_pitch;
+    roll_half_ = saved_roll;
+    boundary_set_ = saved_boundary;
+    boundary_n_ = saved_bn;
+    memcpy(boundary_, saved_pts, sizeof(saved_pts));
+    memcpy(areas_, saved_areas, sizeof(saved_areas));
+    strncpy(revision_, saved_rev, sizeof(revision_) - 1);
+    revision_[sizeof(revision_) - 1] = 0;
+    return false;
+  }
+  return true;
+}
+
+bool Service::adopt_boot_sources(const LegacyInstall *staged) {
+  // Storage is attached in MwcpHost::setup(), which ESPHome runs after the
+  // merged on_boot trigger. An earlier call must not mark the store degraded
+  // or consume the one migration attempt.
+  if (!have_storage_)
+    return false;
+  if (strcmp(storage_, "recovery_required") == 0)
+    return false;
+  if (durable_)
+    return true;
+  if (staged == nullptr) {
+    strcpy(storage_, "degraded");
+    return false;
+  }
+  return migrate_legacy(*staged);
 }
 
 void Service::reclaim(uint32_t now_ms) {
@@ -1735,7 +2030,7 @@ void Service::poll(uint32_t now_ms) {
   if (sub_telemetry_ && session_live_ && radar_ && (!stream_sent_[0] || now_ms - stream_last_ms_[0] >= telem_gap)) {
     // Static scratch: poll() runs from the main loop task whose default stack
     // cannot hold 1.8 KiB of serialization locals on top of the loop depth.
-    static char body[1200];
+    static char body[1900];
     const TelemetryShape shape = telemetry_shape(*radar_, now_ms);
     const bool known_presence = shape.known_presence;
     const bool present = shape.present;
@@ -1743,7 +2038,7 @@ void Service::poll(uint32_t now_ms) {
     const char *presence_value = shape.presence_value;
     const char *presence_q = shape.presence_quality;
     const char *targets_q = shape.targets_quality;
-    static char metrics[640];
+    static char metrics[960];
     metrics[0] = 0;
     auto add_metric = [&](const char *key, bool known, bool unsupported, double value, uint32_t sample_ms,
                           bool integral) {
@@ -1764,36 +2059,99 @@ void Service::poll(uint32_t now_ms) {
         return;
       strcat(metrics, one);
     };
-    add_metric("distance.cm", radar_->has_distance, false, radar_->distance_cm, radar_->distance_ms, true);
-    add_metric("breath_rate", radar_->has_breath, false, radar_->breath, radar_->breath_ms, false);
-    add_metric("heart_rate", radar_->has_heart, false, radar_->heart, radar_->heart_ms, false);
-    add_metric("diagnostics.local_z", radar_->has_xy, false, radar_->local_z, radar_->position_ms, true);
+    const bool legacy_caps = id_.features == 0 || id_.features == MWCP_CAP_R60;
+    if (!legacy_caps && (id_.features & MWCP_CAP_XY) == 0 && radar_->target_n == 0)
+      targets_q = "unsupported";
+    const auto bit_off = [&](uint32_t bit) { return !legacy_caps && (id_.features & bit) == 0; };
+    add_metric("distance.cm", radar_->has_distance, bit_off(MWCP_CAP_DISTANCE), radar_->distance_cm,
+               radar_->distance_ms, true);
+    add_metric("breath_rate", radar_->has_breath, bit_off(MWCP_CAP_BREATH), radar_->breath, radar_->breath_ms, false);
+    add_metric("heart_rate", radar_->has_heart, bit_off(MWCP_CAP_HEART), radar_->heart, radar_->heart_ms, false);
+    add_metric("diagnostics.local_z", legacy_caps ? radar_->has_xy : radar_->has_z, bit_off(MWCP_CAP_Z),
+               radar_->local_z, radar_->position_ms, true);
     add_metric("speed.cm_s", false, true, 0, 0, true);
-    add_metric("motion.state", false, false, 0, 0, true);
-    add_metric("body.movement", false, false, 0, 0, true);
-    add_metric("sleep.state", false, false, 0, 0, true);
-    add_metric("areas.occupancy", false, false, 0, 0, true);
-    if (!present || !radar_->has_xy) {
-      snprintf(body, sizeof(body),
-               "{\"source_seq\":%lu,\"sent_ms\":%lu,\"origin\":\"hardware\",\"presence\":{\"value\":%s,\"quality\":\"%"
-               "s\",\"sample_ms\":%s},"
-               "\"targets_quality\":\"%s\",\"targets_ms\":%s,\"targets\":%s,\"metrics\":{%s}}",
-               static_cast<unsigned long>(radar_->source_seq), static_cast<unsigned long>(now_ms), presence_value,
-               presence_q, known_presence ? "0" : "null", targets_q, present && radar_->has_xy ? "0" : "null",
-               present ? "[]" : "null", metrics);
+    add_metric("motion.state", legacy_caps ? false : radar_->has_motion, bit_off(MWCP_CAP_MOTION), radar_->motion_state,
+               radar_->motion_ms, true);
+    add_metric("body.movement", false, bit_off(MWCP_CAP_BODY), 0, 0, true);
+    add_metric("sleep.state", false, bit_off(MWCP_CAP_SLEEP), 0, 0, true);
+    add_metric("areas.occupancy", false, bit_off(MWCP_CAP_AREAS), 0, 0, true);
+    if (!legacy_caps && radar_->has_moving_energy)
+      add_metric("motion.moving_energy", true, false, radar_->moving_energy, radar_->energy_ms, true);
+    if (!legacy_caps && radar_->has_still_energy)
+      add_metric("motion.still_energy", true, false, radar_->still_energy, radar_->energy_ms, true);
+    int body_wr = -1;
+    if (radar_->target_n > 0) {
+      static char targets[1700];
+      targets[0] = 0;
+      bool fit = true;
+      for (int i = 0; i < radar_->target_n && fit; i++) {
+        const RadarTarget &target = radar_->targets[i];
+        char one[360];
+        char speed[24] = "null";
+        if (target.has_speed)
+          snprintf(speed, sizeof(speed), "%.1f", static_cast<double>(target.speed_cm_s));
+        char room[48] = "null";
+        if (!target.range && target.has_room)
+          snprintf(room, sizeof(room), "[%.1f,%.1f]", static_cast<double>(target.room_x),
+                   static_cast<double>(target.room_y));
+        const char *boundary = target.in_boundary ? "inside" : "outside";
+        int wr = -1;
+        if (target.range) {
+          wr = snprintf(one, sizeof(one),
+                        "%s{\"id\":\"t%u\",\"range_cm\":%u,\"position_quality\":\"valid\",\"position_ms\":%lu,"
+                        "\"boundary\":\"not_applicable\",\"speed_cm_s\":null}",
+                        targets[0] ? "," : "", static_cast<unsigned>(target.slot),
+                        static_cast<unsigned>(target.range_cm), static_cast<unsigned long>(radar_->position_ms));
+        } else {
+          wr = snprintf(one, sizeof(one),
+                        "%s{\"id\":\"t%u\",\"local_cm\":[%.1f,%.1f],\"room_cm\":%s,\"position_quality\":\"valid\","
+                        "\"position_ms\":%lu,\"boundary\":\"%s\",\"speed_cm_s\":%s}",
+                        targets[0] ? "," : "", static_cast<unsigned>(target.slot), static_cast<double>(target.local_x),
+                        static_cast<double>(target.local_y), room, static_cast<unsigned long>(radar_->position_ms),
+                        boundary, speed);
+        }
+        if (wr < 0 || static_cast<size_t>(wr) >= sizeof(one) ||
+            strlen(targets) + static_cast<size_t>(wr) >= sizeof(targets))
+          fit = false;
+        else
+          strcat(targets, one);
+      }
+      char sample[16] = "null";
+      if (known_presence)
+        snprintf(sample, sizeof(sample), "%lu", static_cast<unsigned long>(radar_->presence_ms));
+      const bool stale = now_ms >= radar_->position_ms && now_ms - radar_->position_ms > 6000;
+      if (fit) {
+        body_wr = snprintf(
+            body, sizeof(body),
+            "{\"source_seq\":%lu,\"sent_ms\":%lu,\"origin\":\"hardware\",\"presence\":{\"value\":%s,\"quality\":\"%s\","
+            "\"sample_ms\":%s},\"targets_quality\":\"%s\",\"targets_ms\":%lu,\"targets\":[%s],\"metrics\":{%s}}",
+            static_cast<unsigned long>(radar_->source_seq), static_cast<unsigned long>(now_ms), presence_value,
+            known_presence ? "valid" : presence_q, known_presence ? sample : "null", stale ? "stale" : "valid",
+            static_cast<unsigned long>(radar_->position_ms), targets, metrics);
+      }
+    } else if (!present || !radar_->has_xy) {
+      body_wr = snprintf(
+          body, sizeof(body),
+          "{\"source_seq\":%lu,\"sent_ms\":%lu,\"origin\":\"hardware\",\"presence\":{\"value\":%s,\"quality\":\"%"
+          "s\",\"sample_ms\":%s},"
+          "\"targets_quality\":\"%s\",\"targets_ms\":%s,\"targets\":%s,\"metrics\":{%s}}",
+          static_cast<unsigned long>(radar_->source_seq), static_cast<unsigned long>(now_ms), presence_value,
+          presence_q, known_presence ? "0" : "null", targets_q, present && radar_->has_xy ? "0" : "null",
+          present ? "[]" : "null", metrics);
       if (known_presence) {
         char sample[16];
         snprintf(sample, sizeof(sample), "%lu", static_cast<unsigned long>(radar_->presence_ms));
-        snprintf(body, sizeof(body),
-                 "{\"source_seq\":%lu,\"sent_ms\":%lu,\"origin\":\"hardware\",\"presence\":{\"value\":%s,\"quality\":"
-                 "\"valid\",\"sample_ms\":%s},"
-                 "\"targets_quality\":\"%s\",\"targets_ms\":null,\"targets\":%s,\"metrics\":{%s}}",
-                 static_cast<unsigned long>(radar_->source_seq), static_cast<unsigned long>(now_ms),
-                 radar_->presence ? "true" : "false", sample, targets_q, present ? "[]" : "null", metrics);
+        body_wr = snprintf(
+            body, sizeof(body),
+            "{\"source_seq\":%lu,\"sent_ms\":%lu,\"origin\":\"hardware\",\"presence\":{\"value\":%s,\"quality\":"
+            "\"valid\",\"sample_ms\":%s},"
+            "\"targets_quality\":\"%s\",\"targets_ms\":null,\"targets\":%s,\"metrics\":{%s}}",
+            static_cast<unsigned long>(radar_->source_seq), static_cast<unsigned long>(now_ms),
+            radar_->presence ? "true" : "false", sample, targets_q, present ? "[]" : "null", metrics);
       }
     } else {
       const char *boundary = radar_->in_boundary ? "inside" : "outside";
-      snprintf(
+      body_wr = snprintf(
           body, sizeof(body),
           "{\"source_seq\":%lu,\"sent_ms\":%lu,\"origin\":\"hardware\",\"presence\":{\"value\":true,\"quality\":"
           "\"valid\",\"sample_ms\":%lu},"
@@ -1805,19 +2163,23 @@ void Service::poll(uint32_t now_ms) {
           radar_->local_x, radar_->local_y, static_cast<double>(radar_->room_x), static_cast<double>(radar_->room_y),
           pos_q, static_cast<unsigned long>(radar_->position_ms), boundary, metrics);
     }
-    if (last_source_seq_sent_ == radar_->source_seq && telemetry_held_)
-      telemetry_coalesced_++;
-    last_source_seq_sent_ = radar_->source_seq;
-    telemetry_held_ = true;
-    for (int i = 0; i < event_n_; i++)
-      if (event_code_[i] == 0x8001) {
-        memmove(event_q_[i], event_q_[i + 1], sizeof(event_q_[0]) * static_cast<size_t>(event_n_ - i - 1));
-        memmove(event_code_ + i, event_code_ + i + 1, sizeof(event_code_[0]) * static_cast<size_t>(event_n_ - i - 1));
-        event_n_--;
+    if (body_wr < 0 || static_cast<size_t>(body_wr) >= sizeof(body)) {
+      radar_->errors++;
+    } else {
+      if (last_source_seq_sent_ == radar_->source_seq && telemetry_held_)
         telemetry_coalesced_++;
-        break;
-      }
-    emit_event(0x8001, body);
+      last_source_seq_sent_ = radar_->source_seq;
+      telemetry_held_ = true;
+      for (int i = 0; i < event_n_; i++)
+        if (event_code_[i] == 0x8001) {
+          memmove(event_q_[i], event_q_[i + 1], sizeof(event_q_[0]) * static_cast<size_t>(event_n_ - i - 1));
+          memmove(event_code_ + i, event_code_ + i + 1, sizeof(event_code_[0]) * static_cast<size_t>(event_n_ - i - 1));
+          event_n_--;
+          telemetry_coalesced_++;
+          break;
+        }
+      emit_event(0x8001, body);
+    }
   }
 }
 
@@ -2370,8 +2732,7 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
     wrote = snprintf(out, cap, "{\"ok\":true,\"result\":{\"streams\":[%s],\"event_budget_bps\":%d}}", accepted,
                      event_budget_);
   } else if (code == 0x0011 || code == 0x0040) {
-    const char *const *table = code == 0x0011 ? kCaps : kActions;
-    int count = code == 0x0011 ? 19 : 2;
+    int count = catalog_count(code);
     const char *rev = code == 0x0011 ? id_.cap_revision : "actions-1";
     const char *vs = nullptr;
     size_t vn = 0;
@@ -2419,7 +2780,7 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
       for (int i = 0; i < n; i++) {
         if (i)
           strcat(items, ",");
-        strcat(items, table[start + i]);
+        strcat(items, catalog_item(code, start + i));
       }
       if (start + kPage < count)
         wrote = snprintf(out, cap,
@@ -2430,9 +2791,14 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
                          rev, items);
     }
   } else if (code == 0x0020) {
-    const char *keys[] = {"install.x_cm",      "install.y_cm",     "install.z_cm",         "install.yaw_deg",
-                          "install.pitch_deg", "install.roll_deg", "geometry.boundary_cm", "areas.definitions"};
-    const int count = 8;
+    const char *all_keys[] = {"install.x_cm",      "install.y_cm",     "install.z_cm",         "install.yaw_deg",
+                              "install.pitch_deg", "install.roll_deg", "geometry.boundary_cm", "areas.definitions"};
+    const char *keys[8];
+    int count = 0;
+    for (int i = 0; i < 8; i++) {
+      if (config_key_ok(all_keys[i]))
+        keys[count++] = all_keys[i];
+    }
     int start = 0;
     const char *cvs = nullptr;
     size_t cvn = 0;
@@ -2628,8 +2994,11 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
           included++;
           cursor = end;
         }
-        if (included == 0) {
+        if (included == 0 && n > 0) {
           wrote = fail(out, cap, "PAYLOAD_TOO_LARGE", "config page", nullptr, nullptr);
+        } else if (included == 0) {
+          wrote = snprintf(out, cap, "{\"ok\":true,\"result\":{\"revision\":\"%s\",\"items\":[],\"next_cursor\":null}}",
+                           revision_);
         } else if (start + included < count) {
           wrote = snprintf(
               out, cap,
@@ -2763,9 +3132,16 @@ bool Service::handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16
 bool Service::apply_changes(const uint8_t *payload, size_t len, char *, size_t, const char **field, const char **code,
                             bool publish) {
   const char *json = reinterpret_cast<const char *>(payload);
-  static const char *keys[] = {"install.x_cm",         "install.y_cm",      "install.z_cm",
-                               "install.yaw_deg",      "install.pitch_deg", "install.roll_deg",
-                               "geometry.boundary_cm", "areas.definitions", nullptr};
+  static const char *all_keys[] = {"install.x_cm",         "install.y_cm",      "install.z_cm",
+                                   "install.yaw_deg",      "install.pitch_deg", "install.roll_deg",
+                                   "geometry.boundary_cm", "areas.definitions", nullptr};
+  const char *keys[9];
+  int key_n = 0;
+  for (int i = 0; all_keys[i] != nullptr; i++) {
+    if (config_key_ok(all_keys[i]))
+      keys[key_n++] = all_keys[i];
+  }
+  keys[key_n] = nullptr;
   Allow allow{keys, false, {0}};
   if (!walk_object(json, len, allow_cb, &allow) || allow.bad) {
     static char field_buf[64];

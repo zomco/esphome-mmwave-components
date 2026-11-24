@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mwcp_radar.h"
+
 #include <string>
 
 #include "esphome/core/component.h"
@@ -47,8 +49,30 @@ class LD2420Listener {
   virtual void on_fw_version(std::string &fw) {};
 };
 
-class LD2420Component final : public Component, public uart::UARTDevice {
+class LD2420Component final : public Component, public uart::UARTDevice, public esphome::mmwave_host::MwcpRadar {
  public:
+  const char *mwcp_configured_model() const override { return "ld2420"; }
+  const char *mwcp_dimension() const override { return "1D"; }
+  int mwcp_max_targets() const override { return 1; }
+  uint32_t mwcp_features() const override {
+    return mwcp_host::MWCP_CAP_PRESENCE | mwcp_host::MWCP_CAP_DISTANCE | mwcp_host::MWCP_CAP_RESET;
+  }
+  void mwcp_set_observer(mwcp_host::MwcpObserver fn, void *user) override {
+    mwcp_observer_ = fn;
+    mwcp_user_ = user;
+  }
+  void mwcp_set_applying(bool applying) override { mwcp_applying_ = applying; }
+  int mwcp_reset_module() override {
+    ld2420_restart();
+    return 0;
+  }
+  void emit_mwcp_(const mwcp_host::MwcpSample &sample) {
+    if (mwcp_observer_ != nullptr && !mwcp_applying_)
+      mwcp_observer_(sample, mwcp_user_);
+  }
+  mwcp_host::MwcpObserver mwcp_observer_{nullptr};
+  void *mwcp_user_{nullptr};
+  bool mwcp_applying_{false};
   struct CmdFrameT {
     uint32_t header{0};
     uint32_t footer{0};

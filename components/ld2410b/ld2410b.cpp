@@ -646,6 +646,29 @@ void LD2410BComponent::handle_periodic_data_() {
     this->presence_sensor_->publish_state(presence);
   }
 
+  {
+    mwcp_host::MwcpSample sample;
+    sample.sample_ms = millis();
+    sample.has_presence = true;
+    sample.presence = detected;
+    sample.has_motion = target_state <= 0x03;
+    sample.motion_state = target_state <= 0x03 ? target_state : 0;
+    sample.has_moving_energy = true;
+    sample.moving_energy = moving_energy;
+    sample.has_still_energy = true;
+    sample.still_energy = stationary_energy;
+    if (detected) {
+      sample.has_distance = true;
+      sample.distance_cm = detection_distance;
+      sample.target_count = 1;
+      auto &slot = sample.targets[0];
+      slot.slot = 0;
+      slot.range = true;
+      slot.range_cm = detection_distance;
+    }
+    this->emit_mwcp_(sample);
+  }
+
   const float range_cm = detected ? static_cast<float>(detection_distance) : 0.f;
   const float speed = (target_state == 0x01) ? 999.f : 0.f;
   this->areas_.update_bands(detected, in_boundary, range_cm, speed, millis());

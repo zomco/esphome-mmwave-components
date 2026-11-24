@@ -515,6 +515,22 @@ void LD2420Component::handle_energy_mode_(uint8_t *buffer, int len) {
   if (this->presence_) {
     this->last_presence_ms_ = App.get_loop_component_start_time();
   }
+  {
+    mwcp_host::MwcpSample sample;
+    sample.sample_ms = millis();
+    sample.has_presence = true;
+    sample.presence = this->presence_;
+    if (this->presence_ && this->distance_ > 0) {
+      sample.has_distance = true;
+      sample.distance_cm = static_cast<uint16_t>(this->distance_);
+      sample.target_count = 1;
+      auto &slot = sample.targets[0];
+      slot.slot = 0;
+      slot.range = true;
+      slot.range_cm = sample.distance_cm;
+    }
+    this->emit_mwcp_(sample);
+  }
 
   // Resonable refresh rate for home assistant database size health
   const int32_t current_millis = App.get_loop_component_start_time();
@@ -594,6 +610,22 @@ void LD2420Component::handle_simple_mode_(const uint8_t *inbuf, int len) {
 
   if (this->presence_) {
     this->last_presence_ms_ = App.get_loop_component_start_time();
+  }
+  {
+    mwcp_host::MwcpSample sample;
+    sample.sample_ms = millis();
+    sample.has_presence = true;
+    sample.presence = this->presence_;
+    if (this->presence_ && this->distance_ > 0) {
+      sample.has_distance = true;
+      sample.distance_cm = static_cast<uint16_t>(this->distance_);
+      sample.target_count = 1;
+      auto &slot = sample.targets[0];
+      slot.slot = 0;
+      slot.range = true;
+      slot.range_cm = sample.distance_cm;
+    }
+    this->emit_mwcp_(sample);
   }
 
   if (this->get_mode_() == CMD_SYSTEM_MODE_SIMPLE) {

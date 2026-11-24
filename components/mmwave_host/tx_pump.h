@@ -1,4 +1,6 @@
 #pragma once
+#ifndef MWCP_HOST_TX_PUMP_H
+#define MWCP_HOST_TX_PUMP_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -143,3 +145,4 @@ struct MwcpTxPump {
     }
   }
 };
+#endif

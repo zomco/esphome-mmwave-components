@@ -12,9 +12,8 @@ CODEOWNERS = ["@zomco"]
 DEPENDENCIES = ["logger", "wifi"]
 
 mmwave_host_ns = cg.esphome_ns.namespace("mmwave_host")
+MwcpRadar = mmwave_host_ns.class_("MwcpRadar")
 MwcpHost = mmwave_host_ns.class_("MwcpHost", cg.Component)
-r60abd1_ns = cg.esphome_ns.namespace("r60abd1")
-R60ABD1Component = r60abd1_ns.class_("R60ABD1Component")
 
 CONF_RADAR_ID = "radar_id"
 # Diagnostic-only: a synthetic LOG stream for stress soaks (r2 review R2-A).
@@ -26,7 +25,7 @@ CONF_BUILD_PROFILE = "build_profile"
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(MwcpHost),
-        cv.Required(CONF_RADAR_ID): cv.use_id(R60ABD1Component),
+        cv.Required(CONF_RADAR_ID): cv.use_id(MwcpRadar),
         cv.Optional(CONF_LOG_PRESSURE_HZ, default=0): cv.int_range(min=0, max=20),
         # Host tests keep the historical identity. A factory build reports
         # ESPHOME_PROJECT_VERSION instead, so a stamped version: line wins.

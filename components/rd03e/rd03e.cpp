@@ -308,6 +308,24 @@ void RD03EComponent::handle_data_frame_() {
   }
 
   const uint32_t now_ms = millis();
+  {
+    mwcp_host::MwcpSample sample;
+    sample.sample_ms = now_ms;
+    sample.has_presence = true;
+    sample.presence = status != 0;
+    sample.has_motion = true;
+    sample.motion_state = status;
+    if (status != 0) {
+      sample.has_distance = true;
+      sample.distance_cm = distance_cm;
+      sample.target_count = 1;
+      auto &slot = sample.targets[0];
+      slot.slot = 0;
+      slot.range = true;
+      slot.range_cm = distance_cm;
+    }
+    this->emit_mwcp_(sample);
+  }
   // Track EVERY received frame before the 1 Hz publication throttle. Otherwise
   // a single empty frame at the sampling instant hides the detections between
   // publications. Retain a detection/range only for a bounded dropout window.

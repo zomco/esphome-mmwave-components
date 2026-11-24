@@ -1,26 +1,31 @@
 substitutions:
-  name: "ld2411s-test"
-  friendly_name: "LD2411S Test"
+  name: "ld2411s"
+  friendly_name: "LD2411S"
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   name_add_mac_suffix: true
-  project:
-    name: esphome.web
-    version: '1.0'
 
 esp32:
   board: esp32-c3-devkitm-1
   framework:
     type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP_CONSOLE_NONE: y
+      CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: n
+      CONFIG_ESP_MAIN_TASK_STACK_SIZE: "8192"
 
 logger:
-  hardware_uart: USB_SERIAL_JTAG
+  baud_rate: 0
+  hardware_uart: UART0
+  level: INFO
 
 wifi:
-  ssid: "YourSSID"
-  password: "YourPassword"
+  ap:
+    ssid: "${friendly_name} Fallback"
+
+captive_portal:
 
 api:
 
@@ -31,6 +36,14 @@ external_components:
   - source:
       type: local
       path: ../components
+    components: [ld2411s, mmwave_host]
 
 packages:
   radar: !include common/ld2411s.yaml
+
+mmwave_host:
+  id: host_link
+  radar_id: radar
+  release_channel: development
+  build_profile: ld2411s-daily
+  firmware_version: dev

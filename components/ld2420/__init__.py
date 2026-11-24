@@ -1,4 +1,6 @@
 import esphome.codegen as cg
+import importlib
+from pathlib import Path
 from esphome.components import uart, binary_sensor, sensor
 import esphome.config_validation as cv
 from esphome.const import (
@@ -19,7 +21,20 @@ AUTO_LOAD = ["binary_sensor", "sensor", "button", "number", "select", "text_sens
 MULTI_CONF = True
 
 ld2420_ns = cg.esphome_ns.namespace("ld2420")
-LD2420Component = ld2420_ns.class_("LD2420Component", cg.Component, uart.UARTDevice)
+def _mwcp_radar_base():
+    # A legal components filter may name only this radar. The host is then
+    # not importable, and a plain build must not require it.
+    try:
+        return importlib.import_module("esphome.components.mmwave_host").MwcpRadar
+    except ImportError as err:
+        if "mmwave_host" not in str(err):
+            raise
+        return None
+
+
+_MWCP_RADAR = _mwcp_radar_base()
+
+LD2420Component = ld2420_ns.class_("LD2420Component", cg.Component, uart.UARTDevice, *([_MWCP_RADAR] if _MWCP_RADAR is not None else []))
 
 CONF_LD2420_ID = "ld2420_id"
 
@@ -107,6 +122,9 @@ FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
 
 
 async def to_code(config):
+    # Header-only adapter. The sibling directory exists even when the
+    # components filter does not copy mmwave_host.
+    cg.add_cxx_build_flag("-I" + (Path(__file__).resolve().parents[1] / "mmwave_host").as_posix())
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await uart.register_uart_device(var, config)

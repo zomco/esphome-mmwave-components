@@ -1,4 +1,6 @@
 #pragma once
+#ifndef MWCP_HOST_MWCP_SERVICE_H
+#define MWCP_HOST_MWCP_SERVICE_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -14,6 +16,42 @@ static const int kTokenCap = 32;
 static const int kCommitRing = 4;
 static const uint32_t kSessionTtlMs = 15000;
 static const int kMaxEventJson = 2048;
+static const int kRadarTargetCap = 8;
+
+static const uint32_t MWCP_CAP_PRESENCE = 1u << 0;
+static const uint32_t MWCP_CAP_DISTANCE = 1u << 1;
+static const uint32_t MWCP_CAP_XY = 1u << 2;
+static const uint32_t MWCP_CAP_Z = 1u << 3;
+static const uint32_t MWCP_CAP_SPEED = 1u << 4;
+static const uint32_t MWCP_CAP_MOTION = 1u << 5;
+static const uint32_t MWCP_CAP_BODY = 1u << 6;
+static const uint32_t MWCP_CAP_BREATH = 1u << 7;
+static const uint32_t MWCP_CAP_HEART = 1u << 8;
+static const uint32_t MWCP_CAP_SLEEP = 1u << 9;
+static const uint32_t MWCP_CAP_AREAS = 1u << 10;
+static const uint32_t MWCP_CAP_INSTALL = 1u << 11;
+static const uint32_t MWCP_CAP_BOUNDARY = 1u << 12;
+static const uint32_t MWCP_CAP_RESET = 1u << 13;
+// Every capability the historical R60 catalog marks supported. Speed stays off.
+static const uint32_t MWCP_CAP_R60 = MWCP_CAP_PRESENCE | MWCP_CAP_DISTANCE | MWCP_CAP_XY | MWCP_CAP_Z |
+                                     MWCP_CAP_MOTION | MWCP_CAP_BODY | MWCP_CAP_BREATH | MWCP_CAP_HEART |
+                                     MWCP_CAP_SLEEP | MWCP_CAP_AREAS | MWCP_CAP_INSTALL | MWCP_CAP_BOUNDARY |
+                                     MWCP_CAP_RESET;
+
+struct RadarTarget {
+  uint8_t slot = 0;
+  bool xy = false;
+  float local_x = 0;
+  float local_y = 0;
+  bool has_room = false;
+  float room_x = 0;
+  float room_y = 0;
+  bool in_boundary = false;
+  bool has_speed = false;
+  float speed_cm_s = 0;
+  bool range = false;
+  uint16_t range_cm = 0;
+};
 
 struct RadarView {
   bool seen_frame = false;
@@ -41,7 +79,149 @@ struct RadarView {
   float heart = 0;
   uint32_t heart_ms = 0;
   uint32_t source_seq = 0;
+  bool has_speed = false;
+  float speed_cm_s = 0;
+  bool has_z = false;
+  bool has_motion = false;
+  uint8_t motion_state = 0;
+  uint32_t motion_ms = 0;
+  bool has_moving_energy = false;
+  uint16_t moving_energy = 0;
+  bool has_still_energy = false;
+  uint16_t still_energy = 0;
+  uint32_t energy_ms = 0;
+  int target_n = 0;
+  RadarTarget targets[kRadarTargetCap]{};
 };
+
+struct MwcpTarget {
+  uint8_t slot = 0;
+  bool xy = false;
+  float local_x_cm = 0;
+  float local_y_cm = 0;
+  bool has_room = false;
+  float room_x_cm = 0;
+  float room_y_cm = 0;
+  bool in_boundary = false;
+  bool has_speed = false;
+  float speed_cm_s = 0;
+  bool range = false;
+  uint16_t range_cm = 0;
+};
+
+/// One complete legal radar frame. Absent fields stay unset; a missing
+/// distance is not reported as zero.
+struct MwcpSample {
+  uint32_t sample_ms = 0;
+  bool has_presence = false;
+  bool presence = false;
+  bool has_distance = false;
+  uint16_t distance_cm = 0;
+  bool has_z = false;
+  int16_t local_z_cm = 0;
+  bool has_motion = false;
+  uint8_t motion_state = 0;
+  bool has_moving_energy = false;
+  uint16_t moving_energy = 0;
+  bool has_still_energy = false;
+  uint16_t still_energy = 0;
+  int target_count = 0;
+  MwcpTarget targets[kRadarTargetCap]{};
+  // Nonzero selects the historical R60 kind path. Zero uses one same-frame sample.
+  uint8_t r60_kind = 0;
+  int16_t r60_local_x = 0;
+  int16_t r60_local_y = 0;
+  float r60_room_x = 0;
+  float r60_room_y = 0;
+  bool r60_in_boundary = false;
+  float r60_rate = 0;
+};
+
+typedef void (*MwcpObserver)(const MwcpSample &sample, void *user);
+
+inline void apply_frame(RadarView &view, const MwcpSample &sample) {
+  view.seen_frame = true;
+  view.last_frame_ms = sample.sample_ms;
+  view.frames++;
+  view.target_n = 0;
+  view.has_xy = false;
+  view.has_speed = false;
+  view.has_z = false;
+  view.has_motion = sample.has_motion;
+  if (sample.has_motion) {
+    view.motion_state = sample.motion_state;
+    view.motion_ms = sample.sample_ms;
+  }
+  view.has_moving_energy = sample.has_moving_energy;
+  if (sample.has_moving_energy) {
+    view.moving_energy = sample.moving_energy;
+    view.energy_ms = sample.sample_ms;
+  }
+  view.has_still_energy = sample.has_still_energy;
+  if (sample.has_still_energy) {
+    view.still_energy = sample.still_energy;
+    view.energy_ms = sample.sample_ms;
+  }
+  if (sample.has_presence) {
+    view.has_presence = true;
+    view.presence = sample.presence;
+    view.presence_ms = sample.sample_ms;
+  }
+  if (sample.has_distance) {
+    view.has_distance = true;
+    view.distance_cm = sample.distance_cm;
+    view.distance_ms = sample.sample_ms;
+  } else if (sample.has_presence && !sample.presence) {
+    view.has_distance = false;
+  }
+  if (sample.has_z) {
+    view.has_z = true;
+    view.local_z = sample.local_z_cm;
+  }
+  const int n = sample.target_count < kRadarTargetCap ? sample.target_count : kRadarTargetCap;
+  for (int i = 0; i < n; i++) {
+    const MwcpTarget &src = sample.targets[i];
+    if (!src.xy && !src.range)
+      continue;
+    if (view.target_n >= kRadarTargetCap)
+      break;
+    RadarTarget &dst = view.targets[view.target_n++];
+    dst = RadarTarget{};
+    dst.slot = src.slot;
+    dst.xy = src.xy;
+    dst.local_x = src.local_x_cm;
+    dst.local_y = src.local_y_cm;
+    dst.has_room = src.has_room;
+    dst.room_x = src.room_x_cm;
+    dst.room_y = src.room_y_cm;
+    dst.in_boundary = src.in_boundary;
+    dst.has_speed = src.has_speed;
+    dst.speed_cm_s = src.speed_cm_s;
+    dst.range = src.range;
+    dst.range_cm = src.range_cm;
+  }
+  if (view.target_n > 0)
+    view.position_ms = sample.sample_ms;
+  if (view.target_n > 0 && view.targets[0].xy) {
+    view.has_xy = true;
+    view.local_x = static_cast<int16_t>(view.targets[0].local_x);
+    view.local_y = static_cast<int16_t>(view.targets[0].local_y);
+    if (view.targets[0].has_room) {
+      view.room_x = view.targets[0].room_x;
+      view.room_y = view.targets[0].room_y;
+    }
+    view.in_boundary = view.targets[0].in_boundary;
+  }
+  if (view.target_n > 0 && view.targets[0].has_speed) {
+    view.has_speed = true;
+    view.speed_cm_s = view.targets[0].speed_cm_s;
+  }
+  if (view.target_n > 0 && view.targets[0].range) {
+    view.has_distance = true;
+    view.distance_cm = view.targets[0].range_cm;
+    view.distance_ms = sample.sample_ms;
+  }
+}
 
 struct WifiAp {
   char ssid[33];
@@ -86,6 +266,8 @@ struct Identity {
   const char *build_profile;
   const char *cap_revision;
   int max_targets;
+  // 0 keeps the historical 19-entry R60 catalog byte-for-byte.
+  uint32_t features = 0;
   const char *chip_model = nullptr;
   const char *mac_address = nullptr;
   const char *wifi_band = nullptr;
@@ -101,6 +283,9 @@ struct LegacyInstall {
   bool has_polygon;
   int polygon_n;
   int16_t polygon_xy[128];
+  // Restored area globals. Null or empty means that slot had no area.
+  // Parsed only when no durable host record exists; never written back here.
+  const char *area_text[3]{};
 };
 
 class Service {
@@ -112,6 +297,9 @@ class Service {
   void note_observation();
   void load_storage();
   bool migrate_legacy(const LegacyInstall &legacy);
+  // Durable host state wins. Otherwise migrate staged sources once.
+  // False means the caller must not publish empty areas over old globals.
+  bool adopt_boot_sources(const LegacyInstall *staged);
   bool handle(uint32_t now_ms, uint32_t session, uint32_t request, uint16_t code, const uint8_t *payload, size_t len,
               char *out, size_t cap, uint32_t *out_session);
   void poll(uint32_t now_ms);
@@ -127,6 +315,9 @@ class Service {
   int write_tokens() const { return tokens_; }
   bool config_z(int *out) const;
   void export_boundary(int16_t *xy, int *n) const;
+  bool export_boundary_text(char *out, size_t cap) const;
+  // On success and on rejection, published receives the committed canonical text.
+  bool commit_polygon_text(const char *text, uint32_t now_ms, char *published, size_t cap);
   void export_install(float *x, float *y, float *z, float *yaw, float *pitch, float *roll) const;
   bool apply_ha_number(const char *key, float value, uint32_t now_ms);
   bool apply_ha_changes(const char *changes, uint32_t now_ms);
@@ -168,6 +359,9 @@ class Service {
   void note_wifi_state(bool connected, const char *ssid, const char *ip, bool rssi_known, int rssi, int channel = 0);
 
  private:
+  bool config_key_ok(const char *key) const;
+  const char *catalog_item(uint16_t code, int index) const;
+  int catalog_count(uint16_t code) const;
   struct Replay {
     bool used;
     uint32_t request_id;
@@ -332,5 +526,10 @@ class Service {
 bool redact_secrets(const char *in, char *out, size_t cap);
 bool commit_area_view(char *published, size_t published_cap, char *global_value, size_t global_cap, bool commit_ok,
                       const char *committed);
+// False keeps the existing global. A non-durable host must not publish an empty
+// area over a restored value. A durable host publishes its own text.
+bool publish_area_source(char *published, size_t published_cap, char *global_value, size_t global_cap, bool durable,
+                         const char *committed, const char *existing_global);
 
 }  // namespace mwcp_host
+#endif

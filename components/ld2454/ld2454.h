@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mwcp_radar.h"
+
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
 #include "esphome/components/uart/uart.h"
@@ -120,8 +122,63 @@ class LD2454Switch : public switch_::Switch {
 
 // ─── 组件类 ───────────────────────────────────────────────────────────────────
 
-class LD2454Component : public Component, public uart::UARTDevice {
+class LD2454Component : public Component, public uart::UARTDevice, public esphome::mmwave_host::MwcpRadar {
  public:
+  const char *mwcp_configured_model() const override { return "ld2454"; }
+  const char *mwcp_dimension() const override { return "2D"; }
+  int mwcp_max_targets() const override { return 3; }
+  uint32_t mwcp_features() const override {
+    return mwcp_host::MWCP_CAP_PRESENCE | mwcp_host::MWCP_CAP_DISTANCE | mwcp_host::MWCP_CAP_XY |
+           mwcp_host::MWCP_CAP_SPEED | mwcp_host::MWCP_CAP_AREAS | mwcp_host::MWCP_CAP_INSTALL |
+           mwcp_host::MWCP_CAP_BOUNDARY | mwcp_host::MWCP_CAP_RESET;
+  }
+  void mwcp_set_observer(mwcp_host::MwcpObserver fn, void *user) override {
+    mwcp_observer_ = fn;
+    mwcp_user_ = user;
+  }
+  void mwcp_set_applying(bool applying) override { mwcp_applying_ = applying; }
+  void mwcp_apply_install(float x, float y, float z, float yaw, float pitch, float roll) override {
+    set_radar_x(x);
+    set_radar_y(y);
+    set_radar_z(z);
+    set_yaw(yaw);
+    set_pitch(pitch);
+    set_roll(roll);
+  }
+  void mwcp_clear_boundary() override { clear_polygon(); }
+  void mwcp_add_boundary_point(float x, float y) override { add_polygon_point(x, y); }
+  void mwcp_clear_area(uint8_t slot) override { clear_area(slot); }
+  void mwcp_add_area_point(uint8_t slot, float x, float y) override { add_area_point(slot, x, y); }
+  bool mwcp_export_legacy(mwcp_host::LegacyInstall *out) override {
+    if (out == nullptr)
+      return false;
+    out->x = cal_.radar_x;
+    out->y = cal_.radar_y;
+    out->z = cal_.radar_z;
+    out->yaw = cal_.yaw;
+    out->pitch = cal_.pitch;
+    out->roll = cal_.roll;
+    out->has_polygon = !cal_.polygon.empty();
+    out->polygon_n = static_cast<int>(cal_.polygon.size());
+    if (out->polygon_n > 64)
+      out->polygon_n = 64;
+    for (int i = 0; i < out->polygon_n; i++) {
+      out->polygon_xy[i * 2] = static_cast<int16_t>(cal_.polygon[static_cast<size_t>(i)].x);
+      out->polygon_xy[i * 2 + 1] = static_cast<int16_t>(cal_.polygon[static_cast<size_t>(i)].y);
+    }
+    return true;
+  }
+  int mwcp_reset_module() override {
+    restart_module();
+    return 0;
+  }
+  void emit_mwcp_(const mwcp_host::MwcpSample &sample) {
+    if (mwcp_observer_ != nullptr && !mwcp_applying_)
+      mwcp_observer_(sample, mwcp_user_);
+  }
+  mwcp_host::MwcpObserver mwcp_observer_{nullptr};
+  void *mwcp_user_{nullptr};
+  bool mwcp_applying_{false};
   // ── 生命周期 ────────────────────────────────────────────────────────────
   void setup() override;
   void loop() override;
@@ -130,6 +187,7 @@ class LD2454Component : public Component, public uart::UARTDevice {
 
   // ── 校准参数 setters ───────────────────────────────────────────────────
   /// 设置雷达在房间中的 X 坐标（cm）
+  const CalibrationParams &calibration() const { return cal_; }
   void set_radar_x(float v) { cal_.radar_x = v; }
   /// 设置雷达在房间中的 Y 坐标（cm）
   void set_radar_y(float v) { cal_.radar_y = v; }

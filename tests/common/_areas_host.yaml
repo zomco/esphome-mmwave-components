@@ -1,6 +1,6 @@
 # Host-only area text. Same entities as _areas.yaml, but polygon writes go
-# through MwcpHost so they share the config transaction. Included only by
-# tests/common/r60abd1_mwcp.yaml. Other models keep _areas.yaml.
+# through MwcpHost so they share the config transaction. Included by the R60
+# MWCP core and the five 2D MWCP models. 1D models keep _areas_1d.yaml.
 #
 # Single-radar occupancy areas. Included by 2-D/3-D cores that expose
 # clear_area / add_area_point / set_area_hysteresis / set_area_still_speed
@@ -11,8 +11,14 @@
 # confirm delay and leave hold so Occupied does not flicker.
 
 esphome:
+  # Package merge keeps one on_boot. The model file's priority -100 replaces
+  # this number, and these actions run before that file restores install and
+  # the outer boundary. ESPHome then runs host setup at -200, which is later,
+  # because setup priority is descending. Do not migrate here: storage is not
+  # ready, and the install source is not restored yet. Binding only attaches
+  # the restored area globals. MwcpHost::setup() migrates after load_storage().
   on_boot:
-    priority: -90
+    priority: -100
     then:
       - lambda: |-
           id(host_link).bind_area_slot(0, id(text_area_1), &id(g_area_1));

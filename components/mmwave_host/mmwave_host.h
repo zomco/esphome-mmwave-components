@@ -1,7 +1,10 @@
 #pragma once
+#ifndef MWCP_HOST_MMWAVE_HOST_H
+#define MWCP_HOST_MMWAVE_HOST_H
 
 #include "deferred_request.h"
 #include "mwcp_link.h"
+#include "mwcp_radar.h"
 #include "mwcp_service.h"
 #include "mwcp_wifi_adapter.h"
 
@@ -14,10 +17,6 @@
 #include <string>
 
 namespace esphome {
-namespace r60abd1 {
-class R60ABD1Component;
-}
-
 namespace mmwave_host {
 
 class MwcpHost : public Component {
@@ -25,12 +24,15 @@ class MwcpHost : public Component {
   void setup() override;
   void loop() override;
   float get_setup_priority() const override { return -200.0f; }
-  void set_radar(r60abd1::R60ABD1Component *radar) { radar_ = radar; }
+  void set_radar(MwcpRadar *radar) { radar_ = radar; }
   bool submit_number(const char *key, float value);
   bool submit_polygon(const char *text);
   bool commit_area_text(uint8_t slot, const char *text);
   void bind_area_slot(uint8_t slot, text::Text *entity, std::string *global);
+  void bind_polygon(text::Text *entity, std::string *global);
   void publish_areas_to_ha();
+  void publish_polygon_to_ha();
+  void finish_boot_config();
   bool area_text(uint8_t slot, char *out, size_t cap) const { return service_.export_area_text(slot, out, cap); }
   void apply_to_radar();
 
@@ -53,7 +55,7 @@ class MwcpHost : public Component {
   static void rssi_task_trampoline_(void *arg);
   void sample_wifi_state_();
 
-  r60abd1::R60ABD1Component *radar_{nullptr};
+  MwcpRadar *radar_{nullptr};
   mwcp_host::Service service_{};
   mwcp_host::RadarView radar_view_{};
   MwcpHostLink link_{};
@@ -69,6 +71,8 @@ class MwcpHost : public Component {
   bool scan_completion_registered_{false};
   text::Text *area_text_[3]{};
   std::string *area_global_[3]{};
+  text::Text *polygon_text_{nullptr};
+  std::string *polygon_global_{nullptr};
   int connect_state_{0};
   char connect_ip_[40]{};
   int connect_rssi_{0};
@@ -103,3 +107,4 @@ class MwcpHost : public Component {
 
 }  // namespace mmwave_host
 }  // namespace esphome
+#endif

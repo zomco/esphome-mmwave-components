@@ -406,6 +406,43 @@ void LD2453Component::process_packet_() {
       this->presence_sensor_->publish_state(true);
     }
   }
+  mwcp_host::MwcpSample sample;
+  sample.sample_ms = now_ms;
+  sample.has_presence = true;
+  int count = 0;
+  bool any_active = false;
+  for (uint8_t i = 0; i < 3 && count < mwcp_host::kRadarTargetCap; i++) {
+    const uint8_t offset = 4 + (i * 8);
+    const int16_t x_mm = this->decode_value_(this->rx_buffer_[offset], this->rx_buffer_[offset + 1]);
+    const int16_t y_mm = this->decode_value_(this->rx_buffer_[offset + 2], this->rx_buffer_[offset + 3]);
+    const int16_t speed_cm_s = this->decode_value_(this->rx_buffer_[offset + 4], this->rx_buffer_[offset + 5]);
+    if (x_mm == 0 && y_mm == 0)
+      continue;
+    any_active = true;
+    const float x_cm = x_mm / 10.0f;
+    const float y_cm = y_mm / 10.0f;
+    auto &slot = sample.targets[count];
+    slot.slot = i;
+    slot.xy = true;
+    slot.local_x_cm = x_cm;
+    slot.local_y_cm = y_cm;
+    slot.has_speed = true;
+    slot.speed_cm_s = static_cast<float>(speed_cm_s);
+    const auto pos = Transform3D::transform(x_cm, y_cm, 0.0f, this->cal_);
+    slot.has_room = true;
+    slot.room_x_cm = pos.room_x;
+    slot.room_y_cm = pos.room_y;
+    slot.in_boundary = pos.in_boundary;
+    if (count == 0) {
+      sample.has_distance = true;
+      const float dist = std::sqrt(x_cm * x_cm + y_cm * y_cm);
+      sample.distance_cm = static_cast<uint16_t>(dist);
+    }
+    count++;
+  }
+  sample.target_count = count;
+  sample.presence = any_active;
+  this->emit_mwcp_(sample);
 }
 
 void LD2453Component::publish_areas_() {

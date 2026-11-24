@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mwcp_radar.h"
+
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
 #include "esphome/components/uart/uart.h"
@@ -26,8 +28,31 @@ static constexpr uint8_t TOTAL_GATES = 9;
 // "every gate at once".
 static constexpr uint16_t ALL_GATES = 0xFFFF;
 
-class LD2410BComponent : public Component, public uart::UARTDevice {
+class LD2410BComponent : public Component, public uart::UARTDevice, public esphome::mmwave_host::MwcpRadar {
  public:
+  const char *mwcp_configured_model() const override { return "ld2410b"; }
+  const char *mwcp_dimension() const override { return "1D"; }
+  int mwcp_max_targets() const override { return 1; }
+  uint32_t mwcp_features() const override {
+    return mwcp_host::MWCP_CAP_PRESENCE | mwcp_host::MWCP_CAP_DISTANCE | mwcp_host::MWCP_CAP_MOTION |
+           mwcp_host::MWCP_CAP_RESET;
+  }
+  void mwcp_set_observer(mwcp_host::MwcpObserver fn, void *user) override {
+    mwcp_observer_ = fn;
+    mwcp_user_ = user;
+  }
+  void mwcp_set_applying(bool applying) override { mwcp_applying_ = applying; }
+  int mwcp_reset_module() override {
+    restart_module();
+    return 0;
+  }
+  void emit_mwcp_(const mwcp_host::MwcpSample &sample) {
+    if (mwcp_observer_ != nullptr && !mwcp_applying_)
+      mwcp_observer_(sample, mwcp_user_);
+  }
+  mwcp_host::MwcpObserver mwcp_observer_{nullptr};
+  void *mwcp_user_{nullptr};
+  bool mwcp_applying_{false};
   void setup() override;
   void loop() override;
   void dump_config() override;

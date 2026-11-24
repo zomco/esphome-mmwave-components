@@ -1,4 +1,6 @@
 #pragma once
+#ifndef MWCP_HOST_MWCP_LINK_H
+#define MWCP_HOST_MWCP_LINK_H
 
 #include "mwcp_codec.h"
 #include "mwcp_service.h"
@@ -146,3 +148,4 @@ inline bool mwcp_dispatch_request(mwcp_host::Service &svc, MwcpHostLink &link, u
     return false;
   return link.queue_json(2, sid, request, code, json, true);
 }
+#endif

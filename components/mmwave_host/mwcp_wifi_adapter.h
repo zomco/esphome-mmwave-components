@@ -1,4 +1,6 @@
 #pragma once
+#ifndef MWCP_HOST_MWCP_WIFI_ADAPTER_H
+#define MWCP_HOST_MWCP_WIFI_ADAPTER_H
 
 #include "mwcp_service.h"
 
@@ -119,3 +121,4 @@ class ScanOwner {
 };
 
 }  // namespace mwcp_host
+#endif

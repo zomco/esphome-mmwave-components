@@ -11,14 +11,17 @@
 # Diagnostics and recovery controls are the same on every model, so they live
 # in one place rather than being copied into sixteen radar cores.
 packages:
-  device: !include _standard_device.yaml
-  areas: !include _areas.yaml
+  device: !include _device.yaml
+  areas: !include _areas_host.yaml
 
 esphome:
   on_boot:
     priority: -100
     then:
       - lambda: |-
+          // Stage restored globals so host setup can migrate them once.
+          // Afterwards the host record is the effective source.
+          id(host_link).bind_polygon(id(text_polygon), &id(g_polygon));
           id(radar).set_radar_x(id(g_radar_x));
           id(radar).set_radar_y(id(g_radar_y));
           id(radar).set_radar_z(id(g_radar_z));
@@ -246,12 +249,11 @@ number:
     step: 1
     mode: box
     icon: mdi:crosshairs-gps
-    lambda: "return id(g_radar_x);"
+    lambda: "return id(radar).calibration().radar_x;"
     set_action:
       - lambda: |-
-          id(g_radar_x) = x;
-          id(radar).set_radar_x(x);
-          id(num_radar_x).publish_state(x);
+          if (id(host_link).submit_number("install.x_cm", x)) id(num_radar_x).publish_state(x);
+          else id(num_radar_x).publish_state(id(radar).calibration().radar_x);
 
   - platform: template
     name: "Mount Y"
@@ -263,12 +265,11 @@ number:
     step: 1
     mode: box
     icon: mdi:crosshairs-gps
-    lambda: "return id(g_radar_y);"
+    lambda: "return id(radar).calibration().radar_y;"
     set_action:
       - lambda: |-
-          id(g_radar_y) = x;
-          id(radar).set_radar_y(x);
-          id(num_radar_y).publish_state(x);
+          if (id(host_link).submit_number("install.y_cm", x)) id(num_radar_y).publish_state(x);
+          else id(num_radar_y).publish_state(id(radar).calibration().radar_y);
 
   - platform: template
     name: "Mount Z"
@@ -280,12 +281,11 @@ number:
     step: 1
     mode: box
     icon: mdi:ruler-square
-    lambda: "return id(g_radar_z);"
+    lambda: "return id(radar).calibration().radar_z;"
     set_action:
       - lambda: |-
-          id(g_radar_z) = x;
-          id(radar).set_radar_z(x);
-          id(num_radar_z).publish_state(x);
+          if (id(host_link).submit_number("install.z_cm", x)) id(num_radar_z).publish_state(x);
+          else id(num_radar_z).publish_state(id(radar).calibration().radar_z);
 
   - platform: template
     name: "Mount Yaw"
@@ -297,12 +297,11 @@ number:
     step: 0.1
     mode: box
     icon: mdi:rotate-3d-variant
-    lambda: "return id(g_yaw);"
+    lambda: "return id(radar).calibration().yaw;"
     set_action:
       - lambda: |-
-          id(g_yaw) = x;
-          id(radar).set_yaw(x);
-          id(num_yaw).publish_state(x);
+          if (id(host_link).submit_number("install.yaw_deg", x)) id(num_yaw).publish_state(x);
+          else id(num_yaw).publish_state(id(radar).calibration().yaw);
 
   - platform: template
     name: "Mount Pitch"
@@ -314,12 +313,11 @@ number:
     step: 0.5
     mode: box
     icon: mdi:angle-acute
-    lambda: "return id(g_pitch);"
+    lambda: "return id(radar).calibration().pitch;"
     set_action:
       - lambda: |-
-          id(g_pitch) = x;
-          id(radar).set_pitch(x);
-          id(num_pitch).publish_state(x);
+          if (id(host_link).submit_number("install.pitch_deg", x)) id(num_pitch).publish_state(x);
+          else id(num_pitch).publish_state(id(radar).calibration().pitch);
 
   - platform: template
     name: "Mount Roll"
@@ -331,12 +329,11 @@ number:
     step: 0.5
     mode: box
     icon: mdi:angle-acute
-    lambda: "return id(g_roll);"
+    lambda: "return id(radar).calibration().roll;"
     set_action:
       - lambda: |-
-          id(g_roll) = x;
-          id(radar).set_roll(x);
-          id(num_roll).publish_state(x);
+          if (id(host_link).submit_number("install.roll_deg", x)) id(num_roll).publish_state(x);
+          else id(num_roll).publish_state(id(radar).calibration().roll);
 
 # =============================================================================
 # 雷达自身参数写入实体（协议 1.2.3 / 1.2.5）
@@ -483,13 +480,12 @@ text:
     id: text_polygon
     min_length: 0
     max_length: 255
-    optimistic: true
+    optimistic: false
     mode: text
     icon: mdi:vector-polygon
     set_action:
       - lambda: |-
-          id(g_polygon) = x;
-      - script.execute: apply_polygon
+          id(host_link).submit_polygon(x.c_str());
 
   - platform: template
     name: "Mock Data"

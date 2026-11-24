@@ -1,4 +1,6 @@
 #pragma once
+#ifndef MWCP_HOST_DEFERRED_REQUEST_H
+#define MWCP_HOST_DEFERRED_REQUEST_H
 
 #include <cstring>
 
@@ -136,3 +138,4 @@ struct DeferredRequest {
 
 }  // namespace mmwave_host
 }  // namespace esphome
+#endif

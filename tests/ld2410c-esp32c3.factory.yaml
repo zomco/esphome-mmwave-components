@@ -15,11 +15,9 @@ dashboard_import:
   package_import_url: github://zomco/mmwave-component/tests/ld2410c-esp32c3.yaml@main
   import_full_config: true
 
-# Wi-Fi provisioning after flashing, over BLE and over serial.
+# BLE provisioning stays. Serial Improv is omitted because native USB belongs to MWCP.
 esp32_improv:
   authorizer: none
-
-improv_serial:
 
 # Pulls OTA updates published to the GitHub Pages installer.
 http_request:

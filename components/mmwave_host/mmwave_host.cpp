@@ -4,7 +4,6 @@
 
 #include <cstdlib>
 
-#include "r60abd1.h"
 #include "radar_observe.h"
 #include "mwcp_codec.h"
 
@@ -293,8 +292,19 @@ void MwcpHost::setup() {
 #ifdef CONFIG_IDF_TARGET_ESP32C3
   id.wifi_band = "2.4 GHz";
 #endif
-  id.configured_model = "r60abd1";
-  id.dimension = "2D";
+  if (radar_ != nullptr) {
+    id.configured_model = radar_->mwcp_configured_model();
+    id.dimension = radar_->mwcp_dimension();
+    id.cap_revision = radar_->mwcp_is_r60() ? "r60-cap-1" : "mwcp-cap-2";
+    id.max_targets = radar_->mwcp_max_targets();
+    id.features = radar_->mwcp_features();
+  } else {
+    id.configured_model = "unconfigured";
+    id.dimension = "1D";
+    id.cap_revision = "unconfigured";
+    id.max_targets = 0;
+    id.features = mwcp_host::MWCP_CAP_PRESENCE;
+  }
 #ifdef ESPHOME_PROJECT_VERSION
   id.firmware_version = ESPHOME_PROJECT_VERSION;
 #elif defined(MWCP_FIRMWARE_VERSION)
@@ -317,8 +327,6 @@ void MwcpHost::setup() {
 #else
   id.build_profile = "host-enabled";
 #endif
-  id.cap_revision = "r60-cap-1";
-  id.max_targets = 1;
   service_.begin(id, boot_id_);
   slot_pref_[0] = global_preferences->make_preference(1536, 0x4d573001, true);
   slot_pref_[1] = global_preferences->make_preference(1536, 0x4d573002, true);
@@ -350,43 +358,36 @@ void MwcpHost::setup() {
     ESP_LOGE(TAG, "Wi-Fi scan unavailable; wifi.scan will fail with UNSUPPORTED");
   service_.set_radar_action(
       [](void *user) {
-        auto *radar = static_cast<r60abd1::R60ABD1Component *>(user);
-        if (!radar)
+        auto *radar = static_cast<MwcpRadar *>(user);
+        if (radar == nullptr)
           return -1;
-        radar->reset_module();
-        return 0;
+        return radar->mwcp_reset_module();
       },
       radar_);
   service_.load_storage();
-  if (radar_ != nullptr && !service_.has_durable() && strcmp(service_.storage_state(), "recovery_required") != 0) {
-    mwcp_host::LegacyInstall legacy{};
-    const auto &cal = radar_->calibration();
-    legacy.x = cal.radar_x;
-    legacy.y = cal.radar_y;
-    legacy.z = cal.radar_z;
-    legacy.yaw = cal.yaw;
-    legacy.pitch = cal.pitch;
-    legacy.roll = cal.roll;
-    legacy.has_polygon = !cal.polygon.empty();
-    legacy.polygon_n = static_cast<int>(cal.polygon.size());
-    if (legacy.polygon_n > 64)
-      legacy.polygon_n = 64;
-    for (int i = 0; i < legacy.polygon_n; i++) {
-      legacy.polygon_xy[i * 2] = static_cast<int16_t>(cal.polygon[static_cast<size_t>(i)].x);
-      legacy.polygon_xy[i * 2 + 1] = static_cast<int16_t>(cal.polygon[static_cast<size_t>(i)].y);
-    }
-    service_.migrate_legacy(legacy);
-  }
-  apply_to_radar();
+  // ESPHome runs setup in descending priority. The merged on_boot trigger is
+  // -100 and has already restored install, the outer boundary and the host
+  // area bindings. This component is -200, so storage did not exist during
+  // that trigger. Migrate once from the complete restored source, and only
+  // when those bindings exist. 1D firmware never binds them.
+  const bool host_areas_bound = area_global_[0] != nullptr || area_global_[1] != nullptr || area_global_[2] != nullptr;
+  if (host_areas_bound)
+    finish_boot_config();
+  else if (service_.has_durable())
+    apply_to_radar();
   if (radar_ != nullptr) {
-    radar_->set_host_observer(
-        [](const r60abd1::R60HostObservation &sample, void *user) {
+    radar_->mwcp_set_observer(
+        [](const mwcp_host::MwcpSample &sample, void *user) {
           auto *self = static_cast<MwcpHost *>(user);
-          // P-G2-01: kind 5 does not set has_presence. Kind 1 is a real
-          // 0x80 0x01 report or a 0x80 0x81 query reply, nothing else.
-          mwcp_host::apply_observation(self->radar_view_, sample.kind, sample.presence, sample.distance_cm,
-                                       sample.local_x, sample.local_y, sample.local_z, sample.room_x, sample.room_y,
-                                       sample.in_boundary, sample.rate, sample.sample_ms);
+          if (sample.r60_kind != 0) {
+            // P-G2-01: kind 5 does not set has_presence. Kind 1 is a real
+            // 0x80 0x01 report or a 0x80 0x81 query reply, nothing else.
+            mwcp_host::apply_observation(self->radar_view_, sample.r60_kind, sample.presence, sample.distance_cm,
+                                         sample.r60_local_x, sample.r60_local_y, sample.local_z_cm, sample.r60_room_x,
+                                         sample.r60_room_y, sample.r60_in_boundary, sample.r60_rate, sample.sample_ms);
+          } else {
+            mwcp_host::apply_frame(self->radar_view_, sample);
+          }
           self->service().note_observation();
         },
         this);
@@ -463,36 +464,77 @@ void MwcpHost::sample_wifi_state_() {
 void MwcpHost::apply_to_radar() {
   if (radar_ == nullptr)
     return;
+  const uint32_t feat = radar_->mwcp_features();
+  const bool legacy = radar_->mwcp_is_r60();
+  const bool pose = legacy || (feat & mwcp_host::MWCP_CAP_INSTALL) != 0;
+  const bool boundary = legacy || (feat & mwcp_host::MWCP_CAP_BOUNDARY) != 0;
+  const bool areas = legacy || (feat & mwcp_host::MWCP_CAP_AREAS) != 0;
   float x = 0, y = 0, z = 0, yaw = 0, pitch = 0, roll = 0;
-  service_.export_install(&x, &y, &z, &yaw, &pitch, &roll);
-  radar_->set_host_applying(true);
-  radar_->set_radar_x(x);
-  radar_->set_radar_y(y);
-  radar_->set_radar_z(z);
-  radar_->set_yaw(yaw);
-  radar_->set_pitch(pitch);
-  radar_->set_roll(roll);
-  radar_->clear_polygon();
-  int16_t xy[128];
-  int n = 0;
-  service_.export_boundary(xy, &n);
-  for (int i = 0; i < n; i++)
-    radar_->add_polygon_point(xy[i * 2], xy[i * 2 + 1]);
-  for (uint8_t i = 0; i < 3; i++)
-    radar_->clear_area(i);
-  for (int i = 0; i < service_.area_count(); i++) {
-    int slot = 0, points = 0;
-    bool enabled = false;
-    if (!service_.area_slot(i, &slot, &enabled, &points) || !enabled)
-      continue;
-    for (int p = 0; p < points; p++) {
-      int x = 0, y = 0;
-      if (service_.area_point(i, p, &x, &y))
-        radar_->add_area_point(static_cast<uint8_t>(slot), static_cast<float>(x), static_cast<float>(y));
+  if (pose)
+    service_.export_install(&x, &y, &z, &yaw, &pitch, &roll);
+  radar_->mwcp_set_applying(true);
+  if (pose)
+    radar_->mwcp_apply_install(x, y, z, yaw, pitch, roll);
+  if (boundary) {
+    radar_->mwcp_clear_boundary();
+    int16_t xy[128];
+    int n = 0;
+    service_.export_boundary(xy, &n);
+    for (int i = 0; i < n; i++)
+      radar_->mwcp_add_boundary_point(xy[i * 2], xy[i * 2 + 1]);
+  }
+  if (areas) {
+    for (uint8_t i = 0; i < 3; i++)
+      radar_->mwcp_clear_area(i);
+    for (int i = 0; i < service_.area_count(); i++) {
+      int slot = 0, points = 0;
+      bool enabled = false;
+      if (!service_.area_slot(i, &slot, &enabled, &points) || !enabled)
+        continue;
+      for (int p = 0; p < points; p++) {
+        int px = 0, py = 0;
+        if (service_.area_point(i, p, &px, &py))
+          radar_->mwcp_add_area_point(static_cast<uint8_t>(slot), static_cast<float>(px), static_cast<float>(py));
+      }
     }
   }
-  radar_->set_host_applying(false);
+  radar_->mwcp_set_applying(false);
   publish_areas_to_ha();
+  publish_polygon_to_ha();
+}
+
+void MwcpHost::bind_polygon(text::Text *entity, std::string *global) {
+  polygon_text_ = entity;
+  polygon_global_ = global;
+}
+
+void MwcpHost::publish_polygon_to_ha() {
+  if (polygon_text_ == nullptr && polygon_global_ == nullptr)
+    return;
+  // Static: config commits reach this on the small main task.
+  static char text[1024];
+  if (!service_.export_boundary_text(text, sizeof(text)))
+    return;
+  if (polygon_global_ != nullptr)
+    *polygon_global_ = text;
+  if (polygon_text_ != nullptr)
+    polygon_text_->publish_state(text);
+}
+
+void MwcpHost::finish_boot_config() {
+  mwcp_host::LegacyInstall legacy{};
+  const mwcp_host::LegacyInstall *staged = nullptr;
+  if (radar_ != nullptr && radar_->mwcp_export_legacy(&legacy)) {
+    for (int i = 0; i < 3; i++)
+      legacy.area_text[i] = area_global_[i] != nullptr ? area_global_[i]->c_str() : nullptr;
+    staged = &legacy;
+  }
+  if (!service_.adopt_boot_sources(staged)) {
+    if (!service_.has_durable())
+      ESP_LOGE(TAG, "legacy migration held; area globals were not cleared");
+    return;
+  }
+  apply_to_radar();
 }
 
 void MwcpHost::bind_area_slot(uint8_t slot, text::Text *entity, std::string *global) {
@@ -509,9 +551,11 @@ void MwcpHost::publish_areas_to_ha() {
     char text[256];
     if (!service_.export_area_text(slot, text, sizeof(text)))
       text[0] = 0;
+    const char *existing = area_global_[slot] != nullptr ? area_global_[slot]->c_str() : "";
     char published[256];
     char global_value[256];
-    if (!mwcp_host::commit_area_view(published, sizeof(published), global_value, sizeof(global_value), true, text))
+    if (!mwcp_host::publish_area_source(published, sizeof(published), global_value, sizeof(global_value),
+                                        service_.has_durable(), text, existing))
       continue;
     if (area_global_[slot] != nullptr)
       *area_global_[slot] = global_value;
@@ -528,45 +572,19 @@ bool MwcpHost::commit_area_text(uint8_t slot, const char *text) {
 }
 
 bool MwcpHost::submit_polygon(const char *text) {
-  // Static scratch: HA text callbacks reach this from the small main task
-  // stack; single-threaded and written before read.
-  static char changes[640];
-  if (!text || !text[0]) {
-    snprintf(changes, sizeof(changes), "{\"geometry.boundary_cm\":null}");
-  } else {
-    static char poly[520];
-    poly[0] = 0;
-    const char *p = text;
-    int n = 0;
-    while (*p && n < 64) {
-      char *e1 = nullptr;
-      double x = strtod(p, &e1);
-      if (e1 == p || *e1 != ',')
-        return false;
-      char *e2 = nullptr;
-      double y = strtod(e1 + 1, &e2);
-      if (e2 == e1 + 1)
-        return false;
-      char pair[32];
-      snprintf(pair, sizeof(pair), "%s[%.4g,%.4g]", n ? "," : "", x, y);
-      if (strlen(poly) + strlen(pair) >= sizeof(poly))
-        return false;
-      strcat(poly, pair);
-      n++;
-      p = (*e2 == ';') ? e2 + 1 : e2;
-      if (*p == 0)
-        break;
-      if (p == e2)
-        return false;
-    }
-    if (n < 3)
-      return false;
-    snprintf(changes, sizeof(changes), "{\"geometry.boundary_cm\":[%s]}", poly);
-  }
-  if (!service_.apply_ha_changes(changes, millis()))
-    return false;
-  apply_to_radar();
-  return true;
+  // The committed canonical text is the only value published. Template text
+  // must not be optimistic: TemplateText::control publishes the raw input
+  // after set_action and would overwrite this.
+  // Static: HA text callbacks reach this from the small main task stack.
+  static char published[1024];
+  const bool ok = service_.commit_polygon_text(text, millis(), published, sizeof(published));
+  if (polygon_global_ != nullptr)
+    *polygon_global_ = published;
+  if (polygon_text_ != nullptr)
+    polygon_text_->publish_state(published);
+  if (ok)
+    apply_to_radar();
+  return ok;
 }
 
 bool MwcpHost::submit_number(const char *key, float value) {

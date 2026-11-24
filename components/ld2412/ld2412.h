@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mwcp_radar.h"
+
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
 #include "esphome/components/uart/uart.h"
@@ -17,8 +19,26 @@ namespace ld2412 {
 static constexpr uint8_t MAX_LINE_LENGTH = 64;
 static constexpr uint8_t TOTAL_GATES = 14;
 
-class ld2412Component : public Component, public uart::UARTDevice {
+class ld2412Component : public Component, public uart::UARTDevice, public esphome::mmwave_host::MwcpRadar {
  public:
+  const char *mwcp_configured_model() const override { return "ld2412"; }
+  const char *mwcp_dimension() const override { return "1D"; }
+  int mwcp_max_targets() const override { return 1; }
+  uint32_t mwcp_features() const override {
+    return mwcp_host::MWCP_CAP_PRESENCE | mwcp_host::MWCP_CAP_DISTANCE | mwcp_host::MWCP_CAP_MOTION;
+  }
+  void mwcp_set_observer(mwcp_host::MwcpObserver fn, void *user) override {
+    mwcp_observer_ = fn;
+    mwcp_user_ = user;
+  }
+  void mwcp_set_applying(bool applying) override { mwcp_applying_ = applying; }
+  void emit_mwcp_(const mwcp_host::MwcpSample &sample) {
+    if (mwcp_observer_ != nullptr && !mwcp_applying_)
+      mwcp_observer_(sample, mwcp_user_);
+  }
+  mwcp_host::MwcpObserver mwcp_observer_{nullptr};
+  void *mwcp_user_{nullptr};
+  bool mwcp_applying_{false};
   void setup() override;
   void loop() override;
   void dump_config() override;

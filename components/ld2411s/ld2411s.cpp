@@ -81,6 +81,24 @@ void LD2411SComponent::process_packet_() {
   uint16_t dist_cm = this->rx_buffer_[3] | (this->rx_buffer_[4] << 8);
 
   uint32_t now_ms = millis();
+  {
+    mwcp_host::MwcpSample sample;
+    sample.sample_ms = now_ms;
+    sample.has_presence = true;
+    sample.presence = type == 0x01 || type == 0x02;
+    sample.has_motion = type <= 0x02;
+    sample.motion_state = type <= 0x02 ? type : 0;
+    if (sample.presence) {
+      sample.has_distance = true;
+      sample.distance_cm = dist_cm;
+      sample.target_count = 1;
+      auto &slot = sample.targets[0];
+      slot.slot = 0;
+      slot.range = true;
+      slot.range_cm = dist_cm;
+    }
+    this->emit_mwcp_(sample);
+  }
   if (now_ms - this->last_publish_ms_ < 1000) {
     return;
   }

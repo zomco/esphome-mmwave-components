@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mwcp_radar.h"
+
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
 #include "esphome/components/uart/uart.h"
@@ -67,8 +69,55 @@ static constexpr uint8_t CTRL_HEART = 0x85;
 
 // ─── 组件类 ──────────────────────────────────────────────────────────────────
 
-class R60ABD1Component : public Component, public uart::UARTDevice {
+class R60ABD1Component : public Component, public uart::UARTDevice, public esphome::mmwave_host::MwcpRadar {
  public:
+  const char *mwcp_configured_model() const override { return "r60abd1"; }
+  const char *mwcp_dimension() const override { return "2D"; }
+  int mwcp_max_targets() const override { return 1; }
+  uint32_t mwcp_features() const override { return mwcp_host::MWCP_CAP_R60; }
+  void mwcp_set_observer(mwcp_host::MwcpObserver fn, void *user) override {
+    mwcp_observer_ = fn;
+    mwcp_user_ = user;
+    set_host_observer(forward_mwcp, this);
+  }
+  static void forward_mwcp(const R60HostObservation &sample, void *user);
+  bool mwcp_is_r60() const override { return true; }
+  void mwcp_set_applying(bool applying) override { set_host_applying(applying); }
+  void mwcp_apply_install(float x, float y, float z, float yaw, float pitch, float roll) override {
+    set_radar_x(x);
+    set_radar_y(y);
+    set_radar_z(z);
+    set_yaw(yaw);
+    set_pitch(pitch);
+    set_roll(roll);
+  }
+  void mwcp_clear_boundary() override { clear_polygon(); }
+  void mwcp_add_boundary_point(float x, float y) override { add_polygon_point(x, y); }
+  void mwcp_clear_area(uint8_t slot) override { clear_area(slot); }
+  void mwcp_add_area_point(uint8_t slot, float x, float y) override { add_area_point(slot, x, y); }
+  bool mwcp_export_legacy(mwcp_host::LegacyInstall *out) override {
+    if (out == nullptr)
+      return false;
+    out->x = cal_.radar_x;
+    out->y = cal_.radar_y;
+    out->z = cal_.radar_z;
+    out->yaw = cal_.yaw;
+    out->pitch = cal_.pitch;
+    out->roll = cal_.roll;
+    out->has_polygon = !cal_.polygon.empty();
+    out->polygon_n = static_cast<int>(cal_.polygon.size());
+    if (out->polygon_n > 64)
+      out->polygon_n = 64;
+    for (int i = 0; i < out->polygon_n; i++) {
+      out->polygon_xy[i * 2] = static_cast<int16_t>(cal_.polygon[static_cast<size_t>(i)].x);
+      out->polygon_xy[i * 2 + 1] = static_cast<int16_t>(cal_.polygon[static_cast<size_t>(i)].y);
+    }
+    return true;
+  }
+  int mwcp_reset_module() override {
+    reset_module();
+    return 0;
+  }
   // ── 生命周期 ────────────────────────────────────────────────────────────
   void setup() override;
   void loop() override;
@@ -207,6 +256,8 @@ class R60ABD1Component : public Component, public uart::UARTDevice {
   R60ProbeStats probe_stats_{};
   R60HostObserver host_observer_{nullptr};
   void *host_observer_user_{nullptr};
+  mwcp_host::MwcpObserver mwcp_observer_{nullptr};
+  void *mwcp_user_{nullptr};
   bool host_applying_{false};
   void notify_host_(const R60HostObservation &sample) {
     if (host_observer_ != nullptr && !host_applying_)
@@ -253,6 +304,25 @@ class R60ABD1Component : public Component, public uart::UARTDevice {
   // ── 测试模拟数据状态 ───────────────────────────────────────────────────
   uint32_t mock_active_until_{0};
 };
+
+inline void R60ABD1Component::forward_mwcp(const R60HostObservation &sample, void *user) {
+  auto *self = static_cast<R60ABD1Component *>(user);
+  if (self == nullptr || self->mwcp_observer_ == nullptr)
+    return;
+  mwcp_host::MwcpSample out{};
+  out.sample_ms = sample.sample_ms;
+  out.r60_kind = sample.kind;
+  out.presence = sample.presence;
+  out.distance_cm = sample.distance_cm;
+  out.local_z_cm = sample.local_z;
+  out.r60_local_x = sample.local_x;
+  out.r60_local_y = sample.local_y;
+  out.r60_room_x = sample.room_x;
+  out.r60_room_y = sample.room_y;
+  out.r60_in_boundary = sample.in_boundary;
+  out.r60_rate = sample.rate;
+  self->mwcp_observer_(out, self->mwcp_user_);
+}
 
 }  // namespace r60abd1
 }  // namespace esphome

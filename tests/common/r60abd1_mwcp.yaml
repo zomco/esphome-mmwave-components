@@ -29,6 +29,7 @@ esphome:
           id(radar).set_pitch(id(g_pitch));
           id(radar).set_roll(id(g_roll));
 
+          id(host_link).bind_polygon(id(text_polygon), &id(g_polygon));
           if (!id(g_polygon).empty()) {
             id(text_polygon).publish_state(id(g_polygon));
           }
@@ -426,13 +427,12 @@ text:
     id: text_polygon
     min_length: 0
     max_length: 255
-    optimistic: true
+    optimistic: false
     mode: text
     icon: mdi:vector-polygon
     set_action:
       - lambda: |-
-          if (id(host_link).submit_polygon(x.c_str())) id(g_polygon) = x;
-          else id(text_polygon).publish_state(id(g_polygon));
+          id(host_link).submit_polygon(x.c_str());
 
   - platform: template
     name: "Mock Data"

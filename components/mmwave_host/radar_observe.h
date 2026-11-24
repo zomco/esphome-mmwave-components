@@ -1,4 +1,6 @@
 #pragma once
+#ifndef MWCP_HOST_RADAR_OBSERVE_H
+#define MWCP_HOST_RADAR_OBSERVE_H
 
 #include "mwcp_service.h"
 
@@ -70,3 +72,4 @@ inline TelemetryShape telemetry_shape(const RadarView &radar, uint32_t now_ms) {
 }
 
 }  // namespace mwcp_host
+#endif

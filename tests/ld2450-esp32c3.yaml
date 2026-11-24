@@ -11,6 +11,10 @@ esp32:
   board: esp32-c3-devkitm-1
   framework:
     type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP_CONSOLE_NONE: y
+      CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: n
+      CONFIG_ESP_MAIN_TASK_STACK_SIZE: "8192"
 
 # ── 外部组件（本地路径） ──────────────────────────────────────────────────────
 
@@ -18,11 +22,14 @@ external_components:
   - source:
       type: local
       path: ../components
-    components: [ld2450]
+    components: [ld2450, mmwave_host]
 
 # ── 基础配置 ──────────────────────────────────────────────────────────────────
 
 logger:
+  baud_rate: 0
+  hardware_uart: UART0
+  level: INFO
 
 api:
 
@@ -41,3 +48,10 @@ captive_portal:
 
 packages:
   radar: !include common/ld2450.yaml
+
+mmwave_host:
+  id: host_link
+  radar_id: radar
+  release_channel: development
+  build_profile: ld2450-daily
+  firmware_version: dev

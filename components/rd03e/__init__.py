@@ -1,6 +1,8 @@
 """ESPHome component for Ai-Thinker RD03E 24 GHz precise ranging radar."""
 
 import esphome.codegen as cg
+import importlib
+from pathlib import Path
 import esphome.config_validation as cv
 from esphome.components import uart, sensor, binary_sensor
 from esphome.const import (
@@ -22,8 +24,22 @@ AUTO_LOAD     = ["sensor", "binary_sensor"]
 # ── C++ 命名空间 ──────────────────────────────────────────────────────────────
 
 rd03e_ns         = cg.esphome_ns.namespace("rd03e")
+def _mwcp_radar_base():
+    # A legal components filter may name only this radar. The host is then
+    # not importable, and a plain build must not require it.
+    try:
+        return importlib.import_module("esphome.components.mmwave_host").MwcpRadar
+    except ImportError as err:
+        if "mmwave_host" not in str(err):
+            raise
+        return None
+
+
+_MWCP_RADAR = _mwcp_radar_base()
+
 RD03EComponent   = rd03e_ns.class_(
-    "RD03EComponent", cg.Component, uart.UARTDevice
+    "RD03EComponent", cg.Component, uart.UARTDevice,
+    *([_MWCP_RADAR] if _MWCP_RADAR is not None else []),
 )
 
 # ── 配置键常量 ────────────────────────────────────────────────────────────────
@@ -126,6 +142,9 @@ CONFIG_SCHEMA = (
 # ── 代码生成 ──────────────────────────────────────────────────────────────────
 
 async def to_code(config):
+    # Header-only adapter. The sibling directory exists even when the
+    # components filter does not copy mmwave_host.
+    cg.add_cxx_build_flag("-I" + (Path(__file__).resolve().parents[1] / "mmwave_host").as_posix())
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await uart.register_uart_device(var, config)

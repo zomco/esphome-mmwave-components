@@ -11,7 +11,7 @@
 # Diagnostics and recovery controls are the same on every model, so they live
 # in one place rather than being copied into sixteen radar cores.
 packages:
-  device: !include _standard_device.yaml
+  device: !include _device.yaml
   areas: !include _areas_1d.yaml
 
 esphome:
