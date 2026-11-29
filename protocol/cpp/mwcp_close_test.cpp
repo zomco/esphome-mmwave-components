@@ -629,6 +629,145 @@ int main() {
   expect(std::strcmp(mwcp_host::scan_auth_name(false), "open") == 0 &&
              std::strcmp(mwcp_host::scan_auth_name(true), "wpa2_psk") != 0,
          "auth is not guessed");
+  uint32_t ap_only = 0;
+  uint32_t configured = 0;
+  mwcp_host::wifi_persist_keys(0x11223344u, &ap_only, &configured);
+  expect(ap_only == 88491487UL && configured == 0x11223344u && ap_only != configured,
+         "persist writes the AP-only key and the configured key");
+  mwcp_host::wifi_persist_keys(88491487UL, &ap_only, &configured);
+  expect(ap_only == 88491487UL && configured == 88491487UL, "identical keys are not invented");
+
+  // --- Dual-key save orchestration (the production persist_wifi plan) ---
+  //
+  // Boot key rule of the local ESPHome 2026.9.1 (wifi_component.cpp
+  // WiFiComponent::start()): a boot with a YAML STA reads the config hash,
+  // an AP-only boot reads 88491487. The fake slots below stand in for the
+  // two preference objects; slot order matches the production plan (AP-only
+  // first, config hash second).
+  struct SlotStore {
+    bool fail_write;
+    bool present;
+    char ssid[33];
+    char pass[65];
+    int writes;
+    int syncs;
+  } stores[2]{};
+  auto make_slot = [](SlotStore &store) {
+    mwcp_host::WifiKeySlot slot{};
+    slot.ops.user = &store;
+    slot.ops.write = [](void *user, const char *wssid, const char *wpass) {
+      auto *s = static_cast<SlotStore *>(user);
+      s->writes++;
+      if (s->fail_write)
+        return false;
+      std::snprintf(s->ssid, sizeof(s->ssid), "%s", wssid);
+      std::snprintf(s->pass, sizeof(s->pass), "%s", wpass);
+      s->present = true;
+      return true;
+    };
+    slot.ops.sync = [](void *user) {
+      static_cast<SlotStore *>(user)->syncs++;
+      return true;
+    };
+    slot.ops.readback = [](void *user, char *out_ssid, size_t ssid_cap, char *out_pass, size_t pass_cap) {
+      auto *s = static_cast<SlotStore *>(user);
+      if (!s->present)
+        return false;
+      std::snprintf(out_ssid, ssid_cap, "%s", s->ssid);
+      std::snprintf(out_pass, pass_cap, "%s", s->pass);
+      return true;
+    };
+    return slot;
+  };
+  struct CommitLog {
+    int calls;
+    char ssid[33];
+    char pass[65];
+  } commit_log{};
+  mwcp_host::WifiKeySlot slots[2] = {make_slot(stores[0]), make_slot(stores[1])};
+  mwcp_host::WifiSavePlan plan{};
+  plan.slots = slots;
+  plan.slot_count = 2;
+  plan.commit = [](void *user, const char *cssid, const char *cpass) {
+    auto *log = static_cast<CommitLog *>(user);
+    log->calls++;
+    std::snprintf(log->ssid, sizeof(log->ssid), "%s", cssid);
+    std::snprintf(log->pass, sizeof(log->pass), "%s", cpass);
+    return true;
+  };
+  plan.commit_user = &commit_log;
+
+  // Case 1: AP-only boot, start_connect has already called set_sta. The
+  // production plan writes both keys; the next AP-only boot reads the
+  // AP-only key and must find the credentials there.
+  expect(mwcp_host::persist_wifi_plan(plan, "home", "secretpass") && commit_log.calls == 1,
+         "plan saves both keys and commits");
+  expect(stores[0].present && std::strcmp(stores[0].ssid, "home") == 0,
+         "AP-only boot key holds the new credentials");
+  expect(stores[1].present && std::strcmp(stores[1].pass, "secretpass") == 0,
+         "configured key holds the new credentials");
+
+  // Counterexample for the original implementation: it selected one key via
+  // has_sta(), which was already true after start_connect's set_sta(), so it
+  // persisted only the configured key. Replay that single-slot choice
+  // against clean storage and verify the AP-only boot reads nothing.
+  stores[0] = SlotStore{};
+  stores[1] = SlotStore{};
+  commit_log.calls = 0;
+  mwcp_host::WifiKeySlot old_slots[1] = {make_slot(stores[1])};
+  mwcp_host::WifiSavePlan old_plan{};
+  old_plan.slots = old_slots;
+  old_plan.slot_count = 1;
+  old_plan.commit = plan.commit;
+  old_plan.commit_user = &commit_log;
+  expect(mwcp_host::persist_wifi_plan(old_plan, "home", "secretpass") && commit_log.calls == 1,
+         "single-key legacy path reports success");
+  expect(!stores[0].present,
+         "original has_sta selection leaves the AP-only boot key empty");
+
+  // Case 2: firmware with an initial STA. The next boot reads the configured
+  // key; the slot carried previous credentials that the save overwrites.
+  stores[0] = SlotStore{};
+  stores[1] = SlotStore{};
+  commit_log.calls = 0;
+  slots[1] = make_slot(stores[1]);
+  slots[1].have_prev = true;
+  std::snprintf(slots[1].prev_ssid, sizeof(slots[1].prev_ssid), "%s", "old-home");
+  std::snprintf(slots[1].prev_pass, sizeof(slots[1].prev_pass), "%s", "old-pass-9");
+  expect(mwcp_host::persist_wifi_plan(plan, "new-home", "new-pass") && commit_log.calls == 1,
+         "initial-STA control saves and commits");
+  expect(stores[1].present && std::strcmp(stores[1].ssid, "new-home") == 0 &&
+             std::strcmp(stores[1].pass, "new-pass") == 0,
+         "configured boot key reads the new credentials, not the old ones");
+
+  // Case 3: the second key write fails. The save must not report success,
+  // commit must not run, and the already-written first key must hold its
+  // previous value again - verified through stored state, not callbacks.
+  stores[0] = SlotStore{};
+  stores[1] = SlotStore{};
+  commit_log.calls = 0;
+  slots[0] = make_slot(stores[0]);
+  slots[0].have_prev = true;
+  std::snprintf(slots[0].prev_ssid, sizeof(slots[0].prev_ssid), "%s", "previous-ap");
+  std::snprintf(slots[0].prev_pass, sizeof(slots[0].prev_pass), "%s", "previous-pw");
+  stores[1].fail_write = true;
+  expect(!mwcp_host::persist_wifi_plan(plan, "home", "secretpass"), "second key failure fails the save");
+  expect(commit_log.calls == 0, "failed save does not commit");
+  expect(stores[0].present && std::strcmp(stores[0].ssid, "previous-ap") == 0 &&
+             std::strcmp(stores[0].pass, "previous-pw") == 0,
+         "first key restored to its previous credentials");
+  expect(!stores[1].present, "failing second key holds nothing");
+
+  // Same failure with no previous credentials on the first key: the restore
+  // writes an empty blob, the same state the production rollback leaves.
+  stores[0] = SlotStore{};
+  stores[1] = SlotStore{};
+  stores[1].fail_write = true;
+  slots[0] = make_slot(stores[0]);
+  slots[1] = make_slot(stores[1]);
+  expect(!mwcp_host::persist_wifi_plan(plan, "home", "secretpass"), "erase-restore failure fails the save");
+  expect(stores[0].present && stores[0].ssid[0] == '\0' && stores[0].pass[0] == '\0',
+         "first key restored to an empty blob when it had no previous credentials");
 
   if (g_failed) {
     std::fprintf(stderr, "mwcp close test failed %d\n", g_failed);

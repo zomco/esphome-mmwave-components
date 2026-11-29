@@ -42,6 +42,43 @@ bool persist_credentials(const PersistOps &ops, const char *ssid, const char *pa
   return true;
 }
 
+void wifi_persist_keys(uint32_t config_hash, uint32_t *ap_only, uint32_t *configured) {
+  // Must match the literal in esphome/components/wifi/wifi_component.cpp
+  // WiFiComponent::start(). That is the only key an AP-only boot loads.
+  if (ap_only != nullptr)
+    *ap_only = 88491487UL;
+  if (configured != nullptr)
+    *configured = config_hash;
+}
+
+static bool restore_slot(const WifiKeySlot &slot) {
+  // No previous credentials means the slot was empty: restore writes an empty
+  // credentials blob. That overwrites the stored content; it does not delete
+  // the NVS key, and the loader will read back empty credentials.
+  const char *restore_ssid = slot.have_prev ? slot.prev_ssid : "";
+  const char *restore_pass = slot.have_prev ? slot.prev_pass : "";
+  if (!slot.ops.write(slot.ops.user, restore_ssid, restore_pass))
+    return false;
+  return slot.ops.sync(slot.ops.user);
+}
+
+bool persist_wifi_plan(const WifiSavePlan &plan, const char *ssid, const char *password) {
+  if (plan.slots == nullptr || plan.slot_count <= 0 || !ssid || !password || !plan.commit)
+    return false;
+  for (int i = 0; i < plan.slot_count; i++) {
+    const WifiKeySlot &slot = plan.slots[i];
+    if (!persist_credentials(slot.ops, ssid, password, slot.have_prev ? slot.prev_ssid : "",
+                             slot.have_prev ? slot.prev_pass : "")) {
+      // persist_credentials already put the failing slot back; undo the
+      // earlier slots so a failed save leaves every key as it was.
+      for (int j = 0; j < i; j++)
+        restore_slot(plan.slots[j]);
+      return false;
+    }
+  }
+  return plan.commit(plan.commit_user, ssid, password);
+}
+
 const char *scan_auth_name(bool with_auth) { return with_auth ? "unknown" : "open"; }
 
 ScanStart acquire_owned_scan(const OwnedWifiApi &api, uint32_t *generation) {

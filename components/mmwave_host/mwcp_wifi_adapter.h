@@ -18,6 +18,43 @@ struct PersistOps {
 
 bool persist_credentials(const PersistOps &ops, const char *ssid, const char *password, const char *prev_ssid,
                          const char *prev_pass);
+
+/// Preference keys ESPHome reads on the next boot.
+///
+/// WiFiComponent::start() chooses the key before applying saved credentials:
+/// the config hash when the YAML contains a STA, otherwise 88491487. A
+/// provision calls set_sta() first, so has_sta() no longer answers that
+/// question. Callers write both keys; boot reads exactly one of them.
+void wifi_persist_keys(uint32_t config_hash, uint32_t *ap_only, uint32_t *configured);
+
+/// One boot-time preference slot, bound to a single storage key.
+struct WifiKeySlot {
+  /// write/sync/readback for this slot's blob; readback must reflect storage.
+  PersistOps ops;
+  /// The slot held credentials before this save.
+  bool have_prev;
+  char prev_ssid[33];
+  char prev_pass[65];
+};
+
+/// Save plan for one provision.
+///
+/// Slot order is restore order: a failing slot aborts the save and earlier
+/// slots are put back. commit runs only after every slot persisted; a commit
+/// failure fails the save without undoing durable storage.
+struct WifiSavePlan {
+  const WifiKeySlot *slots;
+  int slot_count;
+  bool (*commit)(void *user, const char *ssid, const char *password);
+  void *commit_user;
+};
+
+/// The production dual-key save orchestration.
+///
+/// Persists the credentials through every slot in order, restores earlier
+/// slots when one fails, and runs commit once on full success. Returns true
+/// only when every slot persisted and commit returned true.
+bool persist_wifi_plan(const WifiSavePlan &plan, const char *ssid, const char *password);
 const char *scan_auth_name(bool with_auth);
 
 /// Dependency calls behind one component-owned scan.

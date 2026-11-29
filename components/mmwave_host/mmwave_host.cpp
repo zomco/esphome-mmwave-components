@@ -207,41 +207,55 @@ int MwcpHost::poll_connect(void *user, char *ip, size_t ip_cap, int *rssi) {
   return 1;
 }
 
+// Commit step of the dual-key save: refresh the boot-created preference
+// object. save_wifi_sta() writes that object as well as calling set_sta() and
+// retriggering the connect; the persisted slots are updated by the plan.
+static bool commit_save_wifi_sta(void *user, const char *ssid, const char *password) {
+  (void) user;
+  wifi::global_wifi_component->save_wifi_sta(ssid, password);
+  return true;
+}
+
 bool MwcpHost::persist_wifi(void *user, const char *ssid, const char *password) {
   (void) user;
   if (wifi::global_wifi_component == nullptr || ssid == nullptr || password == nullptr)
     return false;
-  const uint32_t hash = wifi::global_wifi_component->has_sta() ? App.get_config_version_hash() : 88491487UL;
-  auto pref = global_preferences->make_preference<wifi::SavedWifiSettings>(hash, true);
-  mwcp_host::PersistOps ops{};
-  ops.user = &pref;
-  ops.write = [](void *slot, const char *wssid, const char *wpass) {
-    auto *stored = static_cast<ESPPreferenceObject *>(slot);
-    wifi::SavedWifiSettings save{};
-    strncpy(save.ssid, wssid, sizeof(save.ssid) - 1);
-    strncpy(save.password, wpass, sizeof(save.password) - 1);
-    return stored->save(&save);
-  };
-  ops.sync = [](void *) { return global_preferences->sync(); };
-  ops.readback = [](void *slot, char *out_ssid, size_t ssid_cap, char *out_pass, size_t pass_cap) {
-    auto *stored = static_cast<ESPPreferenceObject *>(slot);
-    wifi::SavedWifiSettings got{};
-    if (!stored->load(&got))
-      return false;
-    snprintf(out_ssid, ssid_cap, "%s", got.ssid);
-    snprintf(out_pass, pass_cap, "%s", got.password);
-    return true;
-  };
-  wifi::SavedWifiSettings previous{};
-  bool have_prev = pref.load(&previous);
-  if (!mwcp_host::persist_credentials(ops, ssid, password, have_prev ? previous.ssid : "",
-                                      have_prev ? previous.password : ""))
-    return false;
-  wifi::WiFiAP sta;
-  sta.set_ssid(ssid);
-  sta.set_password(password);
-  wifi::global_wifi_component->set_sta(sta);
-  return true;
+  uint32_t ap_only = 0;
+  uint32_t configured = 0;
+  mwcp_host::wifi_persist_keys(App.get_config_version_hash(), &ap_only, &configured);
+  const uint32_t keys[2] = {ap_only, configured};
+  const int key_count = keys[0] == keys[1] ? 1 : 2;
+  ESPPreferenceObject prefs[2];
+  wifi::SavedWifiSettings previous[2]{};
+  mwcp_host::WifiKeySlot slots[2];
+  for (int i = 0; i < key_count; i++) {
+    prefs[i] = global_preferences->make_preference<wifi::SavedWifiSettings>(keys[i], true);
+    slots[i].have_prev = prefs[i].load(&previous[i]);
+    snprintf(slots[i].prev_ssid, sizeof(slots[i].prev_ssid), "%s", previous[i].ssid);
+    snprintf(slots[i].prev_pass, sizeof(slots[i].prev_pass), "%s", previous[i].password);
+    mwcp_host::PersistOps ops{};
+    ops.user = &prefs[i];
+    ops.write = [](void *stored_ptr, const char *wssid, const char *wpass) {
+      auto *stored = static_cast<ESPPreferenceObject *>(stored_ptr);
+      wifi::SavedWifiSettings save{};
+      strncpy(save.ssid, wssid, sizeof(save.ssid) - 1);
+      strncpy(save.password, wpass, sizeof(save.password) - 1);
+      return stored->save(&save);
+    };
+    ops.sync = [](void *) { return global_preferences->sync(); };
+    ops.readback = [](void *stored_ptr, char *out_ssid, size_t ssid_cap, char *out_pass, size_t pass_cap) {
+      auto *stored = static_cast<ESPPreferenceObject *>(stored_ptr);
+      wifi::SavedWifiSettings got{};
+      if (!stored->load(&got))
+        return false;
+      snprintf(out_ssid, ssid_cap, "%s", got.ssid);
+      snprintf(out_pass, pass_cap, "%s", got.password);
+      return true;
+    };
+    slots[i].ops = ops;
+  }
+  const mwcp_host::WifiSavePlan plan{slots, key_count, commit_save_wifi_sta, nullptr};
+  return mwcp_host::persist_wifi_plan(plan, ssid, password);
 }
 
 bool MwcpHost::rollback_wifi(void *user) {
