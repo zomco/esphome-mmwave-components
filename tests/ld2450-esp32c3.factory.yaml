@@ -9,6 +9,14 @@ esphome:
     name: mmwave.ld2450
     version: dev # This will be replaced by the github workflows with the `release` version
 
+mmwave_host:
+  # Stamped by the publisher with the release channel. Unlike the R60 factory
+  # (which stamps its "dev" placeholder), the value stays "development" here:
+  # the local candidate tool asserts the merged config log shows
+  # release_channel: development, and scripts/releases.py rewrites both the
+  # "dev" and "development" forms when stamping an Alpha.
+  release_channel: development
+
 # This should point to the public location of the yaml file that will be adopted.
 # In this case it is the core yaml file that does not contain the extra things
 # that are provided by this factory yaml file as the user does not need these once adopted.
@@ -32,4 +40,7 @@ ota:
 update:
   - platform: http_request
     name: Firmware
-    source: https://zomco.github.io/mmwave-component/ld2450-ESP32-C3/manifest.json
+    # Stable OTA alias on the flasher Pages. Only validated Beta releases
+    # populate it (scripts/assemble.py), so an Alpha-only channel legitimately
+    # serves nothing here until the first Beta promotion.
+    source: https://zomco.github.io/mmwave-flasher/ld2450-ESP32-C3/manifest.json

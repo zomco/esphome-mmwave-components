@@ -1,6 +1,7 @@
 """No network, GitHub writes or hardware required."""
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +12,180 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('releases', ROOT / 'scripts/releases.py')
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
+
+ALPHA = 'v0.0.0-alpha.999'
+LD2450_FACTORY = 'tests/ld2450-esp32c3.factory.yaml'
+LD2450_CORE = 'tests/ld2450-esp32c3.yaml'
+R60_FACTORY = 'tests/r60abd1-esp32c3.factory.yaml'
+
+
+class Ld2450FactoryStampTest(unittest.TestCase):
+    """The LD2450 factory carries the host channel override the publisher stamps.
+
+    The factory body holds an mmwave_host: release_channel placeholder because
+    the LD2450 host configuration lives in the included core file; without it
+    a stamped Alpha project would keep a development channel and to_code()
+    rejects that combination during code generation.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        (root / LD2450_FACTORY).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / LD2450_FACTORY, root / LD2450_FACTORY)
+        saved = r.ROOT
+        r.ROOT = root
+        self.addCleanup(setattr, r, 'ROOT', saved)
+        self.root = root
+
+    def test_stamp_writes_alpha_channel_next_to_the_version(self):
+        stamped = (self.root / LD2450_FACTORY).read_text(encoding='utf-8')
+        self.assertIn('version: dev', stamped)
+        self.assertRegex(stamped, r'(?m)^\s*release_channel:\s*development\s*$')
+        r.stamp(LD2450_FACTORY, ALPHA)
+        stamped = (self.root / LD2450_FACTORY).read_text(encoding='utf-8')
+        self.assertIn(f'version: "{ALPHA}"', stamped)
+        self.assertIn('release_channel: alpha', stamped)
+        self.assertNotRegex(stamped, r'(?m)^\s*release_channel:\s*development\s*$')
+        self.assertIn('mmwave_host:', stamped)
+
+    def test_unstamped_factory_and_core_stay_development(self):
+        factory = (ROOT / LD2450_FACTORY).read_text(encoding='utf-8')
+        core = (ROOT / LD2450_CORE).read_text(encoding='utf-8')
+        self.assertIn('version: dev', factory)
+        self.assertRegex(factory, r'(?m)^\s*release_channel:\s*development\s*$')
+        self.assertRegex(core, r'(?m)^\s*release_channel:\s*development\s*$')
+        self.assertIn('firmware_version: dev', core)
+        self.assertNotIn(ALPHA, factory)
+
+
+class R60FactoryStampTest(unittest.TestCase):
+    def test_r60_factory_stamps_alpha(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / R60_FACTORY).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / R60_FACTORY, root / R60_FACTORY)
+            saved = r.ROOT
+            r.ROOT = root
+            try:
+                r.stamp(R60_FACTORY, ALPHA)
+                stamped = (root / R60_FACTORY).read_text(encoding='utf-8')
+                self.assertIn(f'version: "{ALPHA}"', stamped)
+                self.assertIn('release_channel: alpha', stamped)
+            finally:
+                r.ROOT = saved
+
+
+class ChannelVersionMismatchTest(unittest.TestCase):
+    def test_beta_version_is_rejected_by_stamp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / LD2450_FACTORY).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / LD2450_FACTORY, root / LD2450_FACTORY)
+            saved = r.ROOT
+            r.ROOT = root
+            try:
+                with self.assertRaises(ValueError):
+                    r.stamp(LD2450_FACTORY, 'v0.0.0-beta.1')
+                stamped = (root / LD2450_FACTORY).read_text(encoding='utf-8')
+                self.assertIn('version: dev', stamped)
+                self.assertIn('release_channel: development', stamped)
+            finally:
+                r.ROOT = saved
+
+    def test_malformed_version_is_rejected(self):
+        with self.assertRaises(ValueError):
+            r.channel('v0.0.0-local.20261129')
+        with self.assertRaises(ValueError):
+            r.channel('not-a-version')
+
+
+class BetaPromotionTest(unittest.TestCase):
+    """Beta promotes tested Alpha bytes: same bundle content, new metadata."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.alpha_dir = Path(self.temp.name) / 'alpha'
+        self.alpha_dir.mkdir()
+
+    def _write(self, rel, data):
+        path = self.alpha_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def _build_alpha_bundle(self):
+        app = b'synthetic alpha app bytes'
+        ota = b'synthetic alpha ota bytes'
+        manifest = {
+            'name': 'LD2450 local candidate',
+            'version': ALPHA,
+            'builds': [{
+                'chipFamily': 'ESP32-C3',
+                'parts': [{'path': 'ld2450.factory.bin', 'offset': 0,
+                           'sha256': r.hashlib.sha256(app).hexdigest()}],
+                'ota': {'path': 'ld2450.ota.bin', 'sha256': r.hashlib.sha256(ota).hexdigest()},
+            }],
+        }
+        manifest_bytes = (json.dumps(manifest, indent=2) + '\n').encode()
+        self._write('ld2450-ESP32-C3/manifest.json', manifest_bytes)
+        self._write('ld2450-ESP32-C3/ld2450.factory.bin', app)
+        self._write('ld2450-ESP32-C3/ld2450.ota.bin', ota)
+        files = {
+            'ld2450-ESP32-C3/manifest.json': r.sha(manifest_bytes),
+            'ld2450-ESP32-C3/ld2450.factory.bin': r.sha(app),
+            'ld2450-ESP32-C3/ld2450.ota.bin': r.sha(ota),
+        }
+        meta = {
+            'schemaVersion': 1,
+            'id': ALPHA,
+            'version': ALPHA,
+            'channel': 'alpha',
+            'binaryVersion': ALPHA,
+            'sourceCommit': 'a' * 40,
+            'esphomeVersion': '2026.9.1',
+            'publishedAt': '2026-11-29T00:00:00+00:00',
+            'firmware': [{
+                'radarId': 'ld2450',
+                'chipFamily': 'ESP32-C3',
+                'boardIds': ['esp32-c3-supermini'],
+                'manifest': f'firmware/{ALPHA}/ld2450-ESP32-C3/manifest.json',
+                'manifestSha256': files['ld2450-ESP32-C3/manifest.json'],
+            }],
+            'files': files,
+        }
+        bundle_path = self.alpha_dir / 'firmware-bundle.zip'
+        with zipfile.ZipFile(bundle_path, 'w', zipfile.ZIP_DEFLATED) as bundle:
+            for name, content in files.items():
+                bundle.writestr(name, self.alpha_dir.joinpath(*name.split('/')).read_bytes())
+        meta['bundleSha256'] = r.sha(bundle_path.read_bytes())
+        r.write(self.alpha_dir / 'release.json', meta)
+        return meta
+
+    def test_promote_keeps_alpha_bytes_and_records_provenance(self):
+        meta = self._build_alpha_bundle()
+        output = Path(self.temp.name) / 'beta'
+        r.promote(self.alpha_dir, output, 'v0.0.0-beta.1', 'MM-C8 device window evidence')
+        promoted = json.loads((output / 'release.json').read_text(encoding='utf-8'))
+        self.assertEqual(promoted['channel'], 'beta')
+        self.assertEqual(promoted['promotedFrom'], ALPHA)
+        self.assertEqual(promoted['binaryVersion'], ALPHA)
+        self.assertEqual(promoted['files'], meta['files'])
+        # Promotion copies the tested Alpha bundle bytes; nothing is rebuilt.
+        self.assertEqual(
+            (output / 'firmware-bundle.zip').read_bytes(),
+            (self.alpha_dir / 'firmware-bundle.zip').read_bytes(),
+        )
+        r.validate_bundle(promoted, output / 'firmware-bundle.zip')
+
+    def test_promote_rejects_untested_evidence(self):
+        meta = self._build_alpha_bundle()
+        output = Path(self.temp.name) / 'beta'
+        with self.assertRaises(ValueError):
+            r.promote(self.alpha_dir, output, 'v0.0.0-beta.1', '  ')
+        with self.assertRaises(ValueError):
+            r.promote(self.alpha_dir, output, 'v1.0.0-beta.1', 'evidence')  # different X.Y.Z
 
 
 class ReleaseTests(unittest.TestCase):
