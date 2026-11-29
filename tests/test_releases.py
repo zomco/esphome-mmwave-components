@@ -194,12 +194,18 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.build = self.root / 'build/r60abd1-ESP32-C3'
+        self.ld2450_build = self.root / 'build/ld2450-ESP32-C3'
         self.build.mkdir(parents=True)
+        self.ld2450_build.mkdir(parents=True)
         self.version = 'v1.0.0-alpha.1'
         self.manifest = {'name': 'R60ABD1', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(b'ota').hexdigest()}}]}
         r.write(self.build / 'manifest.json', self.manifest)
         (self.build / 'factory.bin').write_bytes(b'factory')
         (self.build / 'ota.bin').write_bytes(b'ota')
+        ld_manifest = {'name': 'mmwave.ld2450', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(b'ld2450-ota').hexdigest()}}]}
+        r.write(self.ld2450_build / 'manifest.json', ld_manifest)
+        (self.ld2450_build / 'factory.bin').write_bytes(b'ld2450-factory')
+        (self.ld2450_build / 'ota.bin').write_bytes(b'ld2450-ota')
 
     def package(self):
         dest = self.root / 'alpha'
@@ -208,7 +214,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_catalog_agrees_with_readme_and_uart(self):
         models, boards = r.catalog()
-        self.assertEqual([m['id'] for m in models], ['r60abd1'])
+        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450'])
         self.assertTrue(all(b['uart'] == {'tx': 21, 'rx': 20} for b in boards))
 
     def test_version_validation(self):
@@ -228,7 +234,8 @@ class ReleaseTests(unittest.TestCase):
         dest = self.package()
         meta = r.read(dest / 'release.json')
         self.assertEqual(meta['channel'], 'alpha')
-        self.assertEqual(len(meta['files']), 3)
+        # Two Completed models: r60abd1 and ld2450, three files each.
+        self.assertEqual(len(meta['files']), 6)
         r.validate_bundle(meta, dest / 'firmware-bundle.zip')
 
     def test_build_action_v7_lowercase_download_layouts(self):
@@ -237,6 +244,7 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(folder=folder), tempfile.TemporaryDirectory() as temp:
                 build = Path(temp) / 'build'
                 r.shutil.copytree(self.build, build / folder)
+                r.shutil.copytree(self.ld2450_build, build / 'ld2450-ESP32-C3')
                 manifest = r.read(build / folder / 'manifest.json')
                 for entry, old in ((manifest['builds'][0]['parts'][0], 'factory.bin'),
                                    (manifest['builds'][0]['ota'], 'ota.bin')):
@@ -257,6 +265,7 @@ class ReleaseTests(unittest.TestCase):
     def test_single_download_artifact_at_root_uses_project_identity(self):
         flat = self.root / 'flat'
         r.shutil.copytree(self.build, flat)
+        r.shutil.copytree(self.ld2450_build, flat / 'ld2450-ESP32-C3')
         manifest = {**self.manifest, 'name': 'mmwave.r60abd1'}
         r.write(flat / 'manifest.json', manifest)
         dest = self.root / 'flat-release'
@@ -264,9 +273,13 @@ class ReleaseTests(unittest.TestCase):
         r.validate_bundle(r.read(dest / 'release.json'), dest / 'firmware-bundle.zip')
         with zipfile.ZipFile(dest / 'firmware-bundle.zip') as bundle:
             self.assertEqual(bundle.read('r60abd1-ESP32-C3/factory.bin'), b'factory')
-        # A root manifest must never satisfy a different model's lookup.
+        # A root manifest must never satisfy a different model's lookup: with
+        # only the r60 root manifest present, the ld2450 lookup fails.
+        flat_ld2450_only = self.root / 'flat-ld2450'
+        r.shutil.copytree(self.ld2450_build, flat_ld2450_only)
+        r.write(flat_ld2450_only / 'manifest.json', {**self.manifest, 'name': 'mmwave.r60abd1'})
         with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
-            r.find_build_manifest(flat, 'ld2450')
+            r.find_build_manifest(flat_ld2450_only, 'ld2450')
         for name in ('mmwave.ld2450', 'R60ABD1', ''):
             r.write(flat / 'manifest.json', {**manifest, 'name': name})
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'Expected one manifest'):

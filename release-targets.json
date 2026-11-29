@@ -7,6 +7,14 @@
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/r60abd1-esp32c3.factory.yaml"
+    },
+    {
+      "id": "ld2450",
+      "name": "LD2450",
+      "dimension": "2D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2450-esp32c3.factory.yaml"
     }
   ],
   "boards": [

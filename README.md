@@ -79,7 +79,7 @@ Progress in this file is the source of truth. Update it here, then copy the same
 
 | Model | Detection distance | Angle | Distance resolution | Progress |
 | --- | --- | --- | --- | --- |
-| LD2450 | 6 m | azimuth ±60°, elevation ±35° | per frame | Developing |
+| LD2450 | 6 m | azimuth ±60°, elevation ±35° | per frame | Completed |
 | LD2451 | 100 m | horizontal ±15°, vertical ±7° | 1 m | Testing |
 | LD2452 | 6 m | azimuth ±60°, elevation ±30° | 0.72 m | Testing |
 | LD2453 | 6 m | azimuth ±40°, elevation ±30° | 0.72 m | Developing |
