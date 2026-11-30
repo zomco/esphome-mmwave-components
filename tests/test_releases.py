@@ -16,6 +16,8 @@ spec.loader.exec_module(r)
 ALPHA = 'v0.0.0-alpha.999'
 LD2450_FACTORY = 'tests/ld2450-esp32c3.factory.yaml'
 LD2450_CORE = 'tests/ld2450-esp32c3.yaml'
+LD2410C_FACTORY = 'tests/ld2410c-esp32c3.factory.yaml'
+LD2410C_CORE = 'tests/ld2410c-esp32c3.yaml'
 R60_FACTORY = 'tests/r60abd1-esp32c3.factory.yaml'
 
 
@@ -58,6 +60,178 @@ class Ld2450FactoryStampTest(unittest.TestCase):
         self.assertRegex(core, r'(?m)^\s*release_channel:\s*development\s*$')
         self.assertIn('firmware_version: dev', core)
         self.assertNotIn(ALPHA, factory)
+
+
+class Ld2410cFactoryStampTest(unittest.TestCase):
+    """LD2410C factory stamps both project.version and mmwave_host.release_channel."""
+
+    def _copy_ld2410c_tree(self, root: Path) -> None:
+        for rel in (
+            LD2410C_FACTORY,
+            LD2410C_CORE,
+            'tests/common/ld2410c.yaml',
+            'tests/common/_device.yaml',
+            'tests/common/_areas_1d.yaml',
+        ):
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, dest)
+        shutil.copytree(ROOT / 'components', root / 'components')
+
+    def _merge_simple(self, factory_path: Path) -> tuple[str | None, str | None]:
+        """Minimal package merge of project.version and mmwave_host.release_channel."""
+        import re as _re
+        factory_text = factory_path.read_text(encoding='utf-8')
+        core_match = _re.search(r'^\s*core:\s*!include\s+(\S+)\s*$', factory_text, _re.M)
+        self.assertIsNotNone(core_match)
+        core_text = (factory_path.parent / core_match.group(1)).read_text(encoding='utf-8')
+        proj_ver = None
+        host_ch = None
+        for text in (core_text, factory_text):
+            m_ver = _re.search(r'(?m)^esphome:\s*(?:\n[ \t]+.*)*?\n[ \t]+project:\s*(?:\n[ \t]+.*)*?\n[ \t]+version:\s*["\']?([^"\'\s#]+)', text)
+            if m_ver:
+                proj_ver = m_ver.group(1)
+            m_ch = _re.search(r'(?m)^mmwave_host:\s*(?:\n[ \t]+.*)*?\n[ \t]+release_channel:\s*["\']?([^"\'\s#]+)', text)
+            if m_ch:
+                host_ch = m_ch.group(1)
+        return proj_ver, host_ch
+
+    def test_unstamped_ld2410c_factory_and_core_stay_development(self):
+        factory = (ROOT / LD2410C_FACTORY).read_text(encoding='utf-8')
+        core = (ROOT / LD2410C_CORE).read_text(encoding='utf-8')
+        self.assertIn('version: dev', factory)
+        self.assertRegex(factory, r'(?m)^\s*release_channel:\s*development\s*$')
+        self.assertRegex(core, r'(?m)^\s*release_channel:\s*development\s*$')
+        self.assertIn('firmware_version: dev', core)
+        self.assertIn('https://zomco.github.io/mmwave-flasher/ld2410c-ESP32-C3/manifest.json', factory)
+        self.assertNotIn('https://zomco.github.io/mmwave-component/', factory)
+        self.assertNotIn('improv_serial:', factory)
+        self.assertNotIn(ALPHA, factory)
+
+    def test_stamp_updates_project_and_channel_and_rejects_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_ld2410c_tree(root)
+            factory_path = root / LD2410C_FACTORY
+            with patch.object(r, 'ROOT', root):
+                # Beta / local tags must be rejected without modifying the file
+                before = factory_path.read_bytes()
+                for bad in ('v0.1.0-beta.1', 'v0.0.0-local.20261130'):
+                    with self.subTest(bad=bad), self.assertRaises(ValueError):
+                        r.stamp(LD2410C_FACTORY, bad)
+                    self.assertEqual(factory_path.read_bytes(), before)
+
+                # Valid drill Alpha stamps both version and release_channel
+                r.stamp(LD2410C_FACTORY, ALPHA)
+                proj_ver, host_ch = self._merge_simple(factory_path)
+                self.assertEqual(proj_ver, ALPHA)
+                self.assertEqual(host_ch, 'alpha')
+                stamped = factory_path.read_text(encoding='utf-8')
+                self.assertNotRegex(stamped, r'(?m)^\s*release_channel:\s*development\s*$')
+                self.assertIn('https://zomco.github.io/mmwave-flasher/ld2410c-ESP32-C3/manifest.json', stamped)
+
+                # Re-stamping an already-stamped file must fail cleanly
+                with self.assertRaises(ValueError):
+                    r.stamp(LD2410C_FACTORY, ALPHA)
+
+    def test_missing_host_placeholder_rejected_and_esphome_config_if_available(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_ld2410c_tree(root)
+            factory_path = root / LD2410C_FACTORY
+            # Removing the mmwave_host block mimics the pre-C16 template defect:
+            # stamp only sets project.version, leaving merged release_channel=development.
+            original_lines = factory_path.read_text(encoding='utf-8').splitlines(keepends=True)
+            stripped = []
+            skip = False
+            for line in original_lines:
+                if line.startswith('mmwave_host:'):
+                    skip = True
+                    continue
+                if skip and (line.startswith(' ') or line.strip() == ''):
+                    continue
+                skip = False
+                stripped.append(line)
+            factory_path.write_text(''.join(stripped), encoding='utf-8')
+            with patch.object(r, 'ROOT', root):
+                r.stamp(LD2410C_FACTORY, ALPHA)
+            proj_ver, host_ch = self._merge_simple(factory_path)
+            self.assertEqual(proj_ver, ALPHA)
+            self.assertEqual(host_ch, 'development')
+
+        # When ESPHome is present (e.g. .venv-esphome), run real config merge &
+        # to_code() channel enforcement on isolated copies of both valid & broken configs.
+        try:
+            import asyncio
+            from esphome import config as esphome_config
+            from esphome.core import CORE
+        except ModuleNotFoundError:
+            return
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_ld2410c_tree(root)
+            with patch.object(r, 'ROOT', root):
+                r.stamp(LD2410C_FACTORY, ALPHA)
+            factory_path = root / LD2410C_FACTORY
+            CORE.reset()
+            CORE.config_path = factory_path
+            CORE.dashboard = None
+            raw = esphome_config.load_config(command_line_substitutions={})
+            self.assertEqual(raw['esphome']['project']['version'], ALPHA)
+            self.assertEqual(raw['mmwave_host']['release_channel'], 'alpha')
+            self.assertEqual(
+                raw['update'][0]['source'],
+                'https://zomco.github.io/mmwave-flasher/ld2410c-ESP32-C3/manifest.json',
+            )
+            validated = esphome_config.validate_config(raw, {})
+            self.assertEqual(validated['esphome']['project']['version'], ALPHA)
+            self.assertEqual(validated['mmwave_host']['release_channel'], 'alpha')
+
+            mm_spec = importlib.util.spec_from_file_location(
+                'test_real_mmwave_host', root / 'components' / 'mmwave_host' / '__init__.py'
+            )
+            mm_mod = importlib.util.module_from_spec(mm_spec)
+            mm_spec.loader.exec_module(mm_mod)
+            fake_var = type('V', (), {'set_radar': lambda *_: None})()
+
+            async def _noop_async(*_args, **_kwargs):
+                return None
+
+            flags_ok: list[str] = []
+            with (
+                patch.object(CORE, 'config', validated),
+                patch.object(mm_mod.cg, 'new_Pvariable', return_value=fake_var),
+                patch.object(mm_mod.cg, 'register_component', side_effect=_noop_async),
+                patch.object(mm_mod.cg, 'get_variable', side_effect=_noop_async),
+                patch.object(mm_mod.cg, 'add', return_value=None),
+                patch.object(mm_mod.cg, 'add_cxx_build_flag', side_effect=lambda f: flags_ok.append(f)),
+                patch.object(mm_mod.cg, 'add_define', return_value=None),
+                patch.object(mm_mod.wifi, 'request_wifi_scan_completion_listener', create=True),
+                patch.object(mm_mod.wifi, 'request_wifi_scan_results', create=True),
+                patch.object(mm_mod.wifi, 'enable_runtime_roaming_suppression', create=True),
+                patch.object(mm_mod, 'add_idf_sdkconfig_option'),
+            ):
+                asyncio.run(mm_mod.to_code(dict(validated['mmwave_host'])))
+            self.assertIn('-DMWCP_RELEASE_CHANNEL=\\"alpha\\"', flags_ok)
+
+            # Negative merged control: force host release_channel back to development
+            # with Alpha project version; real mmwave_host.to_code MUST reject it.
+            bad_host_cfg = dict(validated['mmwave_host'])
+            bad_host_cfg['release_channel'] = 'development'
+            with (
+                patch.object(CORE, 'config', validated),
+                patch.object(mm_mod.cg, 'new_Pvariable', return_value=fake_var),
+                patch.object(mm_mod.cg, 'register_component', side_effect=_noop_async),
+                patch.object(mm_mod.cg, 'get_variable', side_effect=_noop_async),
+                patch.object(mm_mod.cg, 'add', return_value=None),
+                patch.object(mm_mod.cg, 'add_cxx_build_flag', return_value=None),
+                patch.object(mm_mod.wifi, 'request_wifi_scan_completion_listener', create=True),
+                patch.object(mm_mod.wifi, 'request_wifi_scan_results', create=True),
+                patch.object(mm_mod.wifi, 'enable_runtime_roaming_suppression', create=True),
+                self.assertRaises(mm_mod.cv.Invalid),
+            ):
+                asyncio.run(mm_mod.to_code(bad_host_cfg))
 
 
 class R60FactoryStampTest(unittest.TestCase):
@@ -195,8 +369,10 @@ class ReleaseTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.build = self.root / 'build/r60abd1-ESP32-C3'
         self.ld2450_build = self.root / 'build/ld2450-ESP32-C3'
+        self.ld2410c_build = self.root / 'build/ld2410c-ESP32-C3'
         self.build.mkdir(parents=True)
         self.ld2450_build.mkdir(parents=True)
+        self.ld2410c_build.mkdir(parents=True)
         self.version = 'v1.0.0-alpha.1'
         self.manifest = {'name': 'R60ABD1', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(b'ota').hexdigest()}}]}
         r.write(self.build / 'manifest.json', self.manifest)
@@ -206,6 +382,10 @@ class ReleaseTests(unittest.TestCase):
         r.write(self.ld2450_build / 'manifest.json', ld_manifest)
         (self.ld2450_build / 'factory.bin').write_bytes(b'ld2450-factory')
         (self.ld2450_build / 'ota.bin').write_bytes(b'ld2450-ota')
+        c_manifest = {'name': 'mmwave.ld2410c', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(b'ld2410c-ota').hexdigest()}}]}
+        r.write(self.ld2410c_build / 'manifest.json', c_manifest)
+        (self.ld2410c_build / 'factory.bin').write_bytes(b'ld2410c-factory')
+        (self.ld2410c_build / 'ota.bin').write_bytes(b'ld2410c-ota')
 
     def package(self):
         dest = self.root / 'alpha'
@@ -214,7 +394,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_catalog_agrees_with_readme_and_uart(self):
         models, boards = r.catalog()
-        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450'])
+        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c'])
         self.assertTrue(all(b['uart'] == {'tx': 21, 'rx': 20} for b in boards))
 
     def test_version_validation(self):
@@ -234,8 +414,8 @@ class ReleaseTests(unittest.TestCase):
         dest = self.package()
         meta = r.read(dest / 'release.json')
         self.assertEqual(meta['channel'], 'alpha')
-        # Two Completed models: r60abd1 and ld2450, three files each.
-        self.assertEqual(len(meta['files']), 6)
+        # Three Completed models: r60abd1, ld2450, and ld2410c, three files each.
+        self.assertEqual(len(meta['files']), 9)
         r.validate_bundle(meta, dest / 'firmware-bundle.zip')
 
     def test_build_action_v7_lowercase_download_layouts(self):
@@ -245,6 +425,7 @@ class ReleaseTests(unittest.TestCase):
                 build = Path(temp) / 'build'
                 r.shutil.copytree(self.build, build / folder)
                 r.shutil.copytree(self.ld2450_build, build / 'ld2450-ESP32-C3')
+                r.shutil.copytree(self.ld2410c_build, build / 'ld2410c-ESP32-C3')
                 manifest = r.read(build / folder / 'manifest.json')
                 for entry, old in ((manifest['builds'][0]['parts'][0], 'factory.bin'),
                                    (manifest['builds'][0]['ota'], 'ota.bin')):
@@ -266,6 +447,7 @@ class ReleaseTests(unittest.TestCase):
         flat = self.root / 'flat'
         r.shutil.copytree(self.build, flat)
         r.shutil.copytree(self.ld2450_build, flat / 'ld2450-ESP32-C3')
+        r.shutil.copytree(self.ld2410c_build, flat / 'ld2410c-ESP32-C3')
         manifest = {**self.manifest, 'name': 'mmwave.r60abd1'}
         r.write(flat / 'manifest.json', manifest)
         dest = self.root / 'flat-release'

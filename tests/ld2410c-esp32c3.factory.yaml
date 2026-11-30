@@ -10,6 +10,11 @@ esphome:
     name: mmwave.ld2410c
     version: dev # replaced by .github/workflows/publish.yml on release
 
+mmwave_host:
+  # Stamped by scripts/releases.py alongside esphome.project.version because
+  # the included core file holds release_channel: development.
+  release_channel: development
+
 # Lets a user adopt the flashed device into their own ESPHome dashboard.
 dashboard_import:
   package_import_url: github://zomco/mmwave-component/tests/ld2410c-esp32c3.yaml@main
@@ -28,4 +33,6 @@ ota:
 update:
   - platform: http_request
     name: Firmware
-    source: https://zomco.github.io/mmwave-component/ld2410c-ESP32-C3/manifest.json
+    # Stable OTA alias on the flasher Pages. Only validated Beta releases
+    # populate it, so an Alpha-only channel serves 404 here until Beta promotion.
+    source: https://zomco.github.io/mmwave-flasher/ld2410c-ESP32-C3/manifest.json
