@@ -65,7 +65,7 @@ Progress in this file is the source of truth. Update it here, then copy the same
 | Model | Detection distance | Distance resolution | Progress |
 | --- | --- | --- | --- |
 | LD2410 | 6 m | 0.75 m / 0.20 m | Developing |
-| LD2410B | 6 m | 0.75 m (protocol can also select 0.20 m) | Testing |
+| LD2410B | 6 m | 0.75 m (protocol can also select 0.20 m) | Completed |
 | LD2410C | 6 m | 0.75 m (protocol can also select 0.20 m) | Completed |
 | LD2411 | 2 m (gesture 1 m) | — | Developing |
 | LD2411S | 6 m (micro-motion 3.5 m) | ±5 cm / ±5% (accuracy) | Developing |

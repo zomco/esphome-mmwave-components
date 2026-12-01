@@ -392,22 +392,34 @@ class ReleaseTests(unittest.TestCase):
         self.build = self.root / 'build/r60abd1-ESP32-C3'
         self.ld2450_build = self.root / 'build/ld2450-ESP32-C3'
         self.ld2410c_build = self.root / 'build/ld2410c-ESP32-C3'
+        self.ld2410b_build = self.root / 'build/ld2410b-ESP32-C3'
         self.build.mkdir(parents=True)
         self.ld2450_build.mkdir(parents=True)
         self.ld2410c_build.mkdir(parents=True)
+        self.ld2410b_build.mkdir(parents=True)
         self.version = 'v1.0.0-alpha.1'
         self.manifest = {'name': 'R60ABD1', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(b'ota').hexdigest()}}]}
         r.write(self.build / 'manifest.json', self.manifest)
         (self.build / 'factory.bin').write_bytes(b'factory')
         (self.build / 'ota.bin').write_bytes(b'ota')
-        ld_manifest = {'name': 'mmwave.ld2450', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(b'ld2450-ota').hexdigest()}}]}
-        r.write(self.ld2450_build / 'manifest.json', ld_manifest)
-        (self.ld2450_build / 'factory.bin').write_bytes(b'ld2450-factory')
-        (self.ld2450_build / 'ota.bin').write_bytes(b'ld2450-ota')
-        c_manifest = {'name': 'mmwave.ld2410c', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(b'ld2410c-ota').hexdigest()}}]}
-        r.write(self.ld2410c_build / 'manifest.json', c_manifest)
-        (self.ld2410c_build / 'factory.bin').write_bytes(b'ld2410c-factory')
-        (self.ld2410c_build / 'ota.bin').write_bytes(b'ld2410c-ota')
+        for build_dir, model_id in (
+            (self.ld2450_build, 'ld2450'),
+            (self.ld2410c_build, 'ld2410c'),
+            (self.ld2410b_build, 'ld2410b'),
+        ):
+            ota_bytes = f'{model_id}-ota'.encode('ascii')
+            model_manifest = {
+                'name': f'mmwave.{model_id}',
+                'version': self.version,
+                'builds': [{
+                    'chipFamily': 'ESP32-C3',
+                    'parts': [{'path': 'factory.bin', 'offset': 0}],
+                    'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(ota_bytes).hexdigest()},
+                }],
+            }
+            r.write(build_dir / 'manifest.json', model_manifest)
+            (build_dir / 'factory.bin').write_bytes(f'{model_id}-factory'.encode('ascii'))
+            (build_dir / 'ota.bin').write_bytes(ota_bytes)
 
     def package(self):
         dest = self.root / 'alpha'
@@ -416,7 +428,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_catalog_agrees_with_readme_and_uart(self):
         models, boards = r.catalog()
-        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c'])
+        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b'])
         self.assertTrue(all(b['uart'] == {'tx': 21, 'rx': 20} for b in boards))
 
     def test_version_validation(self):
@@ -436,9 +448,33 @@ class ReleaseTests(unittest.TestCase):
         dest = self.package()
         meta = r.read(dest / 'release.json')
         self.assertEqual(meta['channel'], 'alpha')
-        # Three Completed models: r60abd1, ld2450, and ld2410c, three files each.
-        self.assertEqual(len(meta['files']), 9)
+        # Four Completed models: r60abd1, ld2450, ld2410c, and ld2410b, three files each.
+        self.assertEqual([item['radarId'] for item in meta['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b'])
+        self.assertEqual(len(meta['files']), 12)
         r.validate_bundle(meta, dest / 'firmware-bundle.zip')
+        with zipfile.ZipFile(dest / 'firmware-bundle.zip') as bundle:
+            self.assertEqual(bundle.read('ld2410b-ESP32-C3/factory.bin'), b'ld2410b-factory')
+            self.assertEqual(bundle.read('ld2410b-ESP32-C3/ota.bin'), b'ld2410b-ota')
+            self.assertEqual(r.json.loads(bundle.read('ld2410b-ESP32-C3/manifest.json'))['name'], 'mmwave.ld2410b')
+
+    def test_missing_or_corrupt_ld2410b_artifact_is_rejected(self):
+        missing = self.root / 'missing-ld2410b'
+        r.shutil.copytree(self.build, missing / 'r60abd1-ESP32-C3')
+        r.shutil.copytree(self.ld2450_build, missing / 'ld2450-ESP32-C3')
+        r.shutil.copytree(self.ld2410c_build, missing / 'ld2410c-ESP32-C3')
+        with self.assertRaisesRegex(ValueError, 'Expected one manifest'):
+            r.package(missing, self.root / 'missing-out', self.version, 'a' * 40, '2026.9.0')
+
+        (self.ld2410b_build / 'ota.bin').write_bytes(b'corrupt-ld2410b-ota')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            self.package()
+
+        (self.ld2410b_build / 'ota.bin').write_bytes(b'ld2410b-ota')
+        b_manifest = r.read(self.ld2410b_build / 'manifest.json')
+        b_manifest['builds'][0]['parts'][0]['sha256'] = '0' * 64
+        r.write(self.ld2410b_build / 'manifest.json', b_manifest)
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            self.package()
 
     def test_build_action_v7_lowercase_download_layouts(self):
         for folder in ('r60abd1-esp32c3', 'firmware-r60abd1-esp32c3',
@@ -448,6 +484,7 @@ class ReleaseTests(unittest.TestCase):
                 r.shutil.copytree(self.build, build / folder)
                 r.shutil.copytree(self.ld2450_build, build / 'ld2450-ESP32-C3')
                 r.shutil.copytree(self.ld2410c_build, build / 'ld2410c-ESP32-C3')
+                r.shutil.copytree(self.ld2410b_build, build / 'ld2410b-ESP32-C3')
                 manifest = r.read(build / folder / 'manifest.json')
                 for entry, old in ((manifest['builds'][0]['parts'][0], 'factory.bin'),
                                    (manifest['builds'][0]['ota'], 'ota.bin')):
@@ -470,6 +507,7 @@ class ReleaseTests(unittest.TestCase):
         r.shutil.copytree(self.build, flat)
         r.shutil.copytree(self.ld2450_build, flat / 'ld2450-ESP32-C3')
         r.shutil.copytree(self.ld2410c_build, flat / 'ld2410c-ESP32-C3')
+        r.shutil.copytree(self.ld2410b_build, flat / 'ld2410b-ESP32-C3')
         manifest = {**self.manifest, 'name': 'mmwave.r60abd1'}
         r.write(flat / 'manifest.json', manifest)
         dest = self.root / 'flat-release'
