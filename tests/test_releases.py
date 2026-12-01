@@ -16,6 +16,8 @@ spec.loader.exec_module(r)
 ALPHA = 'v0.0.0-alpha.999'
 LD2450_FACTORY = 'tests/ld2450-esp32c3.factory.yaml'
 LD2450_CORE = 'tests/ld2450-esp32c3.yaml'
+LD2410B_FACTORY = 'tests/ld2410b-esp32c3.factory.yaml'
+LD2410B_CORE = 'tests/ld2410b-esp32c3.yaml'
 LD2410C_FACTORY = 'tests/ld2410c-esp32c3.factory.yaml'
 LD2410C_CORE = 'tests/ld2410c-esp32c3.yaml'
 R60_FACTORY = 'tests/r60abd1-esp32c3.factory.yaml'
@@ -62,14 +64,18 @@ class Ld2450FactoryStampTest(unittest.TestCase):
         self.assertNotIn(ALPHA, factory)
 
 
-class Ld2410cFactoryStampTest(unittest.TestCase):
-    """LD2410C factory stamps both project.version and mmwave_host.release_channel."""
+class _Factory1dStampMixin:
+    """Shared stamp -> !include -> host release_channel check for 1D factory configs."""
 
-    def _copy_ld2410c_tree(self, root: Path) -> None:
+    MODEL: str
+    FACTORY_PATH: str
+    CORE_PATH: str
+
+    def _copy_model_tree(self, root: Path) -> None:
         for rel in (
-            LD2410C_FACTORY,
-            LD2410C_CORE,
-            'tests/common/ld2410c.yaml',
+            self.FACTORY_PATH,
+            self.CORE_PATH,
+            f'tests/common/{self.MODEL}.yaml',
             'tests/common/_device.yaml',
             'tests/common/_areas_1d.yaml',
         ):
@@ -96,14 +102,17 @@ class Ld2410cFactoryStampTest(unittest.TestCase):
                 host_ch = m_ch.group(1)
         return proj_ver, host_ch
 
-    def test_unstamped_ld2410c_factory_and_core_stay_development(self):
-        factory = (ROOT / LD2410C_FACTORY).read_text(encoding='utf-8')
-        core = (ROOT / LD2410C_CORE).read_text(encoding='utf-8')
+    def _expected_ota_url(self) -> str:
+        return f'https://zomco.github.io/mmwave-flasher/{self.MODEL}-ESP32-C3/manifest.json'
+
+    def test_unstamped_factory_and_core_stay_development(self):
+        factory = (ROOT / self.FACTORY_PATH).read_text(encoding='utf-8')
+        core = (ROOT / self.CORE_PATH).read_text(encoding='utf-8')
         self.assertIn('version: dev', factory)
         self.assertRegex(factory, r'(?m)^\s*release_channel:\s*development\s*$')
         self.assertRegex(core, r'(?m)^\s*release_channel:\s*development\s*$')
         self.assertIn('firmware_version: dev', core)
-        self.assertIn('https://zomco.github.io/mmwave-flasher/ld2410c-ESP32-C3/manifest.json', factory)
+        self.assertIn(self._expected_ota_url(), factory)
         self.assertNotIn('https://zomco.github.io/mmwave-component/', factory)
         self.assertNotIn('improv_serial:', factory)
         self.assertNotIn(ALPHA, factory)
@@ -111,34 +120,34 @@ class Ld2410cFactoryStampTest(unittest.TestCase):
     def test_stamp_updates_project_and_channel_and_rejects_invalid(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self._copy_ld2410c_tree(root)
-            factory_path = root / LD2410C_FACTORY
+            self._copy_model_tree(root)
+            factory_path = root / self.FACTORY_PATH
             with patch.object(r, 'ROOT', root):
                 # Beta / local tags must be rejected without modifying the file
                 before = factory_path.read_bytes()
                 for bad in ('v0.1.0-beta.1', 'v0.0.0-local.20261130'):
                     with self.subTest(bad=bad), self.assertRaises(ValueError):
-                        r.stamp(LD2410C_FACTORY, bad)
+                        r.stamp(self.FACTORY_PATH, bad)
                     self.assertEqual(factory_path.read_bytes(), before)
 
                 # Valid drill Alpha stamps both version and release_channel
-                r.stamp(LD2410C_FACTORY, ALPHA)
+                r.stamp(self.FACTORY_PATH, ALPHA)
                 proj_ver, host_ch = self._merge_simple(factory_path)
                 self.assertEqual(proj_ver, ALPHA)
                 self.assertEqual(host_ch, 'alpha')
                 stamped = factory_path.read_text(encoding='utf-8')
                 self.assertNotRegex(stamped, r'(?m)^\s*release_channel:\s*development\s*$')
-                self.assertIn('https://zomco.github.io/mmwave-flasher/ld2410c-ESP32-C3/manifest.json', stamped)
+                self.assertIn(self._expected_ota_url(), stamped)
 
                 # Re-stamping an already-stamped file must fail cleanly
                 with self.assertRaises(ValueError):
-                    r.stamp(LD2410C_FACTORY, ALPHA)
+                    r.stamp(self.FACTORY_PATH, ALPHA)
 
     def test_missing_host_placeholder_rejected_and_esphome_config_if_available(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self._copy_ld2410c_tree(root)
-            factory_path = root / LD2410C_FACTORY
+            self._copy_model_tree(root)
+            factory_path = root / self.FACTORY_PATH
             # Removing the mmwave_host block mimics the pre-C16 template defect:
             # stamp only sets project.version, leaving merged release_channel=development.
             original_lines = factory_path.read_text(encoding='utf-8').splitlines(keepends=True)
@@ -154,7 +163,7 @@ class Ld2410cFactoryStampTest(unittest.TestCase):
                 stripped.append(line)
             factory_path.write_text(''.join(stripped), encoding='utf-8')
             with patch.object(r, 'ROOT', root):
-                r.stamp(LD2410C_FACTORY, ALPHA)
+                r.stamp(self.FACTORY_PATH, ALPHA)
             proj_ver, host_ch = self._merge_simple(factory_path)
             self.assertEqual(proj_ver, ALPHA)
             self.assertEqual(host_ch, 'development')
@@ -170,20 +179,17 @@ class Ld2410cFactoryStampTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self._copy_ld2410c_tree(root)
+            self._copy_model_tree(root)
             with patch.object(r, 'ROOT', root):
-                r.stamp(LD2410C_FACTORY, ALPHA)
-            factory_path = root / LD2410C_FACTORY
+                r.stamp(self.FACTORY_PATH, ALPHA)
+            factory_path = root / self.FACTORY_PATH
             CORE.reset()
             CORE.config_path = factory_path
             CORE.dashboard = None
             raw = esphome_config.load_config(command_line_substitutions={})
             self.assertEqual(raw['esphome']['project']['version'], ALPHA)
             self.assertEqual(raw['mmwave_host']['release_channel'], 'alpha')
-            self.assertEqual(
-                raw['update'][0]['source'],
-                'https://zomco.github.io/mmwave-flasher/ld2410c-ESP32-C3/manifest.json',
-            )
+            self.assertEqual(raw['update'][0]['source'], self._expected_ota_url())
             validated = esphome_config.validate_config(raw, {})
             self.assertEqual(validated['esphome']['project']['version'], ALPHA)
             self.assertEqual(validated['mmwave_host']['release_channel'], 'alpha')
@@ -232,6 +238,22 @@ class Ld2410cFactoryStampTest(unittest.TestCase):
                 self.assertRaises(mm_mod.cv.Invalid),
             ):
                 asyncio.run(mm_mod.to_code(bad_host_cfg))
+
+
+class Ld2410cFactoryStampTest(_Factory1dStampMixin, unittest.TestCase):
+    """LD2410C factory stamps both project.version and mmwave_host.release_channel."""
+
+    MODEL = 'ld2410c'
+    FACTORY_PATH = LD2410C_FACTORY
+    CORE_PATH = LD2410C_CORE
+
+
+class Ld2410bFactoryStampTest(_Factory1dStampMixin, unittest.TestCase):
+    """LD2410B factory stamps both project.version and mmwave_host.release_channel."""
+
+    MODEL = 'ld2410b'
+    FACTORY_PATH = LD2410B_FACTORY
+    CORE_PATH = LD2410B_CORE
 
 
 class R60FactoryStampTest(unittest.TestCase):

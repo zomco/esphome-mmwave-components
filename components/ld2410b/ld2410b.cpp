@@ -177,10 +177,12 @@ void LD2410BComponent::readline_(int readch) {
   if (this->buffer_pos_ < HEADER_FOOTER_SIZE)
     return;
 
-  if (validate_header_footer(DATA_FRAME_FOOTER, &this->buffer_data_[this->buffer_pos_ - 4])) {
+  if (!validate_header_footer(CMD_FRAME_HEADER, this->buffer_data_) &&
+      validate_header_footer(DATA_FRAME_FOOTER, &this->buffer_data_[this->buffer_pos_ - 4])) {
     this->handle_periodic_data_();
     this->buffer_pos_ = 0;
-  } else if (validate_header_footer(CMD_FRAME_FOOTER, &this->buffer_data_[this->buffer_pos_ - 4])) {
+  } else if (!validate_header_footer(DATA_FRAME_HEADER, this->buffer_data_) &&
+             validate_header_footer(CMD_FRAME_FOOTER, &this->buffer_data_[this->buffer_pos_ - 4])) {
     this->handle_ack_data_();
     this->buffer_pos_ = 0;
   }
@@ -527,13 +529,20 @@ void LD2410BComponent::handle_ack_data_() {
 }
 
 void LD2410BComponent::handle_periodic_data_() {
-  if (this->buffer_pos_ < 12 || !validate_header_footer(DATA_FRAME_HEADER, this->buffer_data_) ||
+  if (this->buffer_pos_ < 23 || !validate_header_footer(DATA_FRAME_HEADER, this->buffer_data_) ||
       this->buffer_data_[7] != 0xAA || this->buffer_data_[this->buffer_pos_ - 6] != 0x55 ||
       this->buffer_data_[this->buffer_pos_ - 5] != 0x00) {
     return;
   }
 
-  bool engineering_mode = (this->buffer_data_[6] == 0x01);
+  const uint8_t data_type = this->buffer_data_[6];
+  if (data_type != 0x01 && data_type != 0x02)
+    return;
+  const bool engineering_mode = (data_type == 0x01);
+  const size_t min_len = engineering_mode ? 43 : 23;
+  const uint16_t frame_len = (uint16_t(this->buffer_data_[5]) << 8) | this->buffer_data_[4];
+  if (this->buffer_pos_ < min_len || static_cast<size_t>(frame_len) + 10 != this->buffer_pos_)
+    return;
   uint8_t target_state = this->buffer_data_[8];
 
   if (this->target_state_sensor_ != nullptr &&
