@@ -39,6 +39,14 @@
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2420-esp32c3.factory.yaml"
+    },
+    {
+      "id": "ld2452",
+      "name": "LD2452",
+      "dimension": "2D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2452-esp32c3.factory.yaml"
     }
   ],
   "boards": [
