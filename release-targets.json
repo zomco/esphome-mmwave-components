@@ -31,6 +31,14 @@
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2410b-esp32c3.factory.yaml"
+    },
+    {
+      "id": "ld2420",
+      "name": "LD2420",
+      "dimension": "1D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2420-esp32c3.factory.yaml"
     }
   ],
   "boards": [

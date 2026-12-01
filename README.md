@@ -70,7 +70,7 @@ Progress in this file is the source of truth. Update it here, then copy the same
 | LD2411 | 2 m (gesture 1 m) | — | Developing |
 | LD2411S | 6 m (micro-motion 3.5 m) | ±5 cm / ±5% (accuracy) | Developing |
 | LD2412 | 9 m | 0.75 m | Developing |
-| LD2420 | 8 m (micro-motion 6 m) | 0.70 m | Developing |
+| LD2420 | 8 m (micro-motion 6 m) | 0.70 m | Completed |
 | LD2450A | 2 m | 0.2 m (sensing accuracy) | Developing |
 | LD6002 | 1.5 m (breath / heart) | — | Developing |
 | RD-03E | 6 m (micro-motion 3.5 m) | ±5 cm / ±5% (accuracy) | Developing |
