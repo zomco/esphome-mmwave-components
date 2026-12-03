@@ -10,6 +10,11 @@ esphome:
     name: mmwave.ld2453
     version: dev # replaced by .github/workflows/publish.yml on release
 
+# Advertised channel in MWCP hello; release stamping sets alpha / beta / release
+# so factory builds never claim to be development.
+mmwave_host:
+  release_channel: development
+
 # Lets a user adopt the flashed device into their own ESPHome dashboard.
 dashboard_import:
   package_import_url: github://zomco/mmwave-component/tests/ld2453-esp32c3.yaml@main
@@ -28,4 +33,4 @@ ota:
 update:
   - platform: http_request
     name: Firmware
-    source: https://zomco.github.io/mmwave-component/ld2453-ESP32-C3/manifest.json
+    source: https://zomco.github.io/mmwave-flasher/ld2453-ESP32-C3/manifest.json

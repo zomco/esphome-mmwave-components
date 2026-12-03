@@ -49,6 +49,14 @@
       "config": "tests/ld2452-esp32c3.factory.yaml"
     },
     {
+      "id": "ld2453",
+      "name": "LD2453",
+      "dimension": "2D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2453-esp32c3.factory.yaml"
+    },
+    {
       "id": "ld2454",
       "name": "LD2454",
       "dimension": "2D",

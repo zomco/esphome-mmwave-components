@@ -470,9 +470,10 @@ void LD2453Component::publish_target_frame_() {
     const int16_t y_mm = this->decode_value_(this->rx_buffer_[target_offset + 2], this->rx_buffer_[target_offset + 3]);
     const int16_t speed_cm_s =
         this->decode_value_(this->rx_buffer_[target_offset + 4], this->rx_buffer_[target_offset + 5]);
-    const uint16_t resolution_mm =
-        (uint16_t(this->rx_buffer_[target_offset + 7]) << 8) | this->rx_buffer_[target_offset + 6];
-    if (resolution_mm == 0 && x_mm == 0 && y_mm == 0)
+    // 与实体发布、MWCP 样本同一空槽规则：只看坐标。协议空槽是整段 0x00；
+    // 分辨率非零且坐标为零没有定义成目标，不能在原子帧里变成 (0,0)。
+    // x 或 y 单独为零仍然是合法目标。
+    if (x_mm == 0 && y_mm == 0)
       continue;
     const int written = snprintf(payload + offset, sizeof(payload) - offset, "%s[%.1f,%.1f,%d]", first ? "" : ",",
                                  static_cast<float>(x_mm) / 10.0f, static_cast<float>(y_mm) / 10.0f, speed_cm_s);
