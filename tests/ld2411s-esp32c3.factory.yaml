@@ -10,6 +10,13 @@ esphome:
     name: mmwave.ld2411s
     version: dev # replaced by .github/workflows/publish.yml on release
 
+mmwave_host:
+  # Stamped by scripts/releases.py alongside esphome.project.version because
+  # the included core file holds release_channel: development. Without this
+  # override the stamped version and the inherited channel disagree, and
+  # components/mmwave_host/__init__.py to_code rejects that combination.
+  release_channel: development
+
 # Lets a user adopt the flashed device into their own ESPHome dashboard.
 dashboard_import:
   package_import_url: github://zomco/mmwave-component/tests/ld2411s-esp32c3.yaml@main

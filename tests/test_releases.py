@@ -999,6 +999,109 @@ class Ld2454FactoryStampTest(unittest.TestCase):
                 r.ROOT = orig_root
 
 
+class Ld2411sFactoryStampTest(unittest.TestCase):
+    """The LD2411S factory must stamp a channel that matches its stamped version.
+
+    The factory includes the core config, which holds release_channel: development.
+    Without an override in the factory itself, scripts/releases.py stamp() only
+    rewrites esphome.project.version and the merged config keeps development,
+    which components/mmwave_host/__init__.py to_code rejects against an Alpha
+    version. These tests call the real stamp and read the real merged result.
+    """
+
+    FACTORY_REL = 'tests/ld2411s-esp32c3.factory.yaml'
+    VERSION = 'v0.1.0-alpha.11'
+
+    def _copy_tree(self, root: Path) -> None:
+        for rel in (
+            'tests/ld2411s-esp32c3.factory.yaml',
+            'tests/ld2411s-esp32c3.yaml',
+            'tests/common/ld2411s.yaml',
+            'tests/common/_device.yaml',
+            'tests/common/_areas_1d.yaml',
+        ):
+            src = ROOT / rel
+            if src.exists():
+                dst = root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(src.read_text(encoding='utf-8'), encoding='utf-8')
+        if (ROOT / 'components').is_dir():
+            shutil.copytree(ROOT / 'components', root / 'components')
+
+    def test_factory_declares_a_stampable_channel_placeholder(self):
+        text = (ROOT / self.FACTORY_REL).read_text(encoding='utf-8')
+        self.assertRegex(text, r'(?m)^mmwave_host:\s*\n(?:.*\n)*?\s+release_channel:\s*development\s*$')
+
+    def test_stamp_sets_alpha_version_and_channel_together(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_tree(root)
+            orig_root = r.ROOT
+            r.ROOT = root
+            try:
+                r.stamp(self.FACTORY_REL, self.VERSION)
+            finally:
+                r.ROOT = orig_root
+
+            stamped = (root / self.FACTORY_REL).read_text(encoding='utf-8')
+            self.assertIn(f'version: "{self.VERSION}"', stamped)
+            # Assert the active key, not the word: comments may still mention development.
+            self.assertRegex(stamped, r'(?m)^\s+release_channel:\s*alpha\s*$')
+            self.assertNotRegex(stamped, r'(?m)^\s+release_channel:\s*development\s*$')
+
+    def test_stamped_factory_merges_to_matching_version_and_channel(self):
+        """The merged include/package result must agree, not just the factory text."""
+        import tempfile
+
+        try:
+            from esphome import config as esphome_config
+            from esphome.core import CORE
+        except ModuleNotFoundError:
+            self.skipTest('esphome is not importable in this environment')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_tree(root)
+            orig_root = r.ROOT
+            r.ROOT = root
+            try:
+                r.stamp(self.FACTORY_REL, self.VERSION)
+            finally:
+                r.ROOT = orig_root
+
+            CORE.reset()
+            CORE.config_path = root / self.FACTORY_REL
+            CORE.dashboard = None
+            merged = esphome_config.load_config(command_line_substitutions={})
+
+            self.assertEqual(merged['esphome']['project']['version'], self.VERSION)
+            self.assertEqual(merged['mmwave_host']['release_channel'], 'alpha')
+
+    def test_stamp_refuses_mmwave_host_without_placeholder(self):
+        import re
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_tree(root)
+            factory = root / self.FACTORY_REL
+            broken = re.sub(
+                r'(?m)^\s*release_channel:\s*development\s*\n?',
+                '  port_count: 1\n',
+                factory.read_text(encoding='utf-8'),
+            )
+            factory.write_text(broken, encoding='utf-8')
+            orig_root = r.ROOT
+            r.ROOT = root
+            try:
+                with self.assertRaisesRegex(ValueError, 'release_channel'):
+                    r.stamp(self.FACTORY_REL, self.VERSION)
+            finally:
+                r.ROOT = orig_root
+
+
 
 class Ld2453FactoryStampTest(unittest.TestCase):
     """LD2453 factory points to mmwave-flasher Pages and stamps mmwave_host.release_channel as the proposed eighth catalog target. Public Completed status still needs maintainer approval."""

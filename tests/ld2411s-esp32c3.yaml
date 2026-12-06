@@ -13,7 +13,16 @@ esp32:
     type: esp-idf
     sdkconfig_options:
       # UART0 shares GPIO21/GPIO20 with the radar, so the UART driver must stay
-      # off. logger.baud_rate 0 keeps ESPHome from enabling it.
+      # off. logger.baud_rate 0 keeps ESPHome from installing that driver.
+      #
+      # What baud_rate 0 proves: the ESPHome logger neither initialises UART0 nor
+      # sends on it (logger_esp32.cpp pre_setup guards init_uart on baud_rate_ > 0,
+      # and logger.cpp guards write_msg_ the same way).
+      #
+      # What it does not prove: that every lower-level output path is absent. ROM
+      # and bootloader output still use UART0 before the application starts, and
+      # no audit here covers every stdout, ROM or polled path. Those are outside
+      # what this option controls.
       #
       # Observed (MM-C59-R2): with CONFIG_ESP_CONSOLE_NONE the LD2411S factory
       # build did not reach its API and web server init after Wi-Fi provisioning
