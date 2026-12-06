@@ -15,13 +15,22 @@ dashboard_import:
   package_import_url: github://zomco/mmwave-component/tests/ld2411s-esp32c3.yaml@main
   import_full_config: true
 
-# BLE provisioning is intentionally absent. esp32_improv pulled in about 32 KB of
-# RAM on this board and stopped the application from reaching its API and web
-# server init: with it present the ESPHome API (6053) and web server (80) never
-# listened after Wi-Fi provisioning, while the OTA port (3232) did. Removing it
-# restores all three, verified on hardware in MM-C59-R2 control B.
+# BLE provisioning is absent. Serial Improv was never usable here because native
+# USB belongs to MWCP.
 #
-# Native USB belongs to MWCP, so Serial Improv was never usable here either.
+# Observed (MM-C59-R2): in the factory build, esp32_improv cost about 32 KB of
+# RAM and its removal was part of the combination that restored the ESPHome API
+# (6053) and web server (80) after Wi-Fi provisioning.
+#
+# Mechanism not isolated: the diagnostic build kept esp32_improv and worked, so
+# esp32_improv is not an independent cause. The factory build that kept it did
+# not reach API init, so it is removed here until a single-variable control
+# separates the two changes.
+#
+# Provisioning that remains available:
+#   - Wi-Fi credentials already stored in NVS reconnect automatically.
+#   - MWCP WIFI_PROVISION over the native USB console.
+#   - The ESPHome fallback AP named "${friendly_name} Fallback".
 http_request:
 
 ota:

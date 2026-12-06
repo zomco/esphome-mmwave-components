@@ -68,7 +68,17 @@ Progress in this file is the source of truth. Update it here, then copy the same
 | LD2410B | 6 m | 0.75 m (protocol can also select 0.20 m) | Completed |
 | LD2410C | 6 m | 0.75 m (protocol can also select 0.20 m) | Completed |
 | LD2411 | 2 m (gesture 1 m) | — | Developing |
-| LD2411S | 6 m (micro-motion 3.5 m) | ±5 cm / ±5% (accuracy) | Developing |
+| LD2411S | 6 m (micro-motion 3.5 m) | ±5 cm / ±5% (accuracy) | Completed |
+
+LD2411S `Completed` covers the basic acceptance scope only: non-probe firmware
+boot with Wi-Fi and ESPHome API, Home Assistant entity binding, radar frame
+updates, MWCP read path, valid presence with distance, and the card rendering
+presence on real entities.
+
+Not covered: accuracy against the manual figures, long-run stability, the full
+configuration write surface, and dynamic consistency between the card's distance
+arc and the entity value. BLE Improv provisioning is not available on this
+model; see `tests/ld2411s-esp32c3.factory.yaml`.
 | LD2412 | 9 m | 0.75 m | Developing |
 | LD2420 | 8 m (micro-motion 6 m) | 0.70 m | Completed |
 | LD2450A | 2 m | 0.2 m (sensing accuracy) | Developing |

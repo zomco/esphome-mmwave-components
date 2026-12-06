@@ -12,15 +12,19 @@ esp32:
   framework:
     type: esp-idf
     sdkconfig_options:
-      # UART0 shares GPIO21/GPIO20 with the radar, so the UART console driver
-      # must stay off. CONFIG_ESP_CONSOLE_NONE did that, but it also left the
-      # logger with no backend at all: with logger.baud_rate 0 the logger emits
-      # nothing and the application never reached its API/web server init on
-      # this board after Wi-Fi provisioning.
+      # UART0 shares GPIO21/GPIO20 with the radar, so the UART driver must stay
+      # off. logger.baud_rate 0 keeps ESPHome from enabling it.
       #
-      # Selecting the UART console backend without enabling the UART driver
-      # keeps the pins free for the radar while giving the logger a valid
-      # target, which is what control A verified on hardware.
+      # Observed (MM-C59-R2): with CONFIG_ESP_CONSOLE_NONE the LD2411S factory
+      # build did not reach its API and web server init after Wi-Fi provisioning
+      # - ports 6053 and 80 refused connections while 3232 listened. Switching to
+      # CONFIG_ESP_CONSOLE_UART_DEFAULT, together with removing esp32_improv from
+      # the factory build, restored all three.
+      #
+      # Mechanism not isolated: no control kept CONFIG_ESP_CONSOLE_NONE while
+      # removing esp32_improv, so this option is not proven to be a blocking
+      # cause on its own. The diagnostic build kept esp32_improv and still worked,
+      # so esp32_improv is not an independent cause either.
       CONFIG_ESP_CONSOLE_UART_DEFAULT: y
       CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: n
       CONFIG_ESP_MAIN_TASK_STACK_SIZE: "8192"

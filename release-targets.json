@@ -63,6 +63,14 @@
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2454-esp32c3.factory.yaml"
+    },
+    {
+      "id": "ld2411s",
+      "name": "LD2411S",
+      "dimension": "1D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2411s-esp32c3.factory.yaml"
     }
   ],
   "boards": [
