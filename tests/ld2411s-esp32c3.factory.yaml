@@ -28,4 +28,4 @@ ota:
 update:
   - platform: http_request
     name: Firmware
-    source: https://zomco.github.io/mmwave-component/ld2411s-ESP32-C3/manifest.json
+    source: https://zomco.github.io/mmwave-flasher/ld2411s-ESP32-C3/manifest.json
