@@ -12,7 +12,16 @@ esp32:
   framework:
     type: esp-idf
     sdkconfig_options:
-      CONFIG_ESP_CONSOLE_NONE: y
+      # UART0 shares GPIO21/GPIO20 with the radar, so the UART console driver
+      # must stay off. CONFIG_ESP_CONSOLE_NONE did that, but it also left the
+      # logger with no backend at all: with logger.baud_rate 0 the logger emits
+      # nothing and the application never reached its API/web server init on
+      # this board after Wi-Fi provisioning.
+      #
+      # Selecting the UART console backend without enabling the UART driver
+      # keeps the pins free for the radar while giving the logger a valid
+      # target, which is what control A verified on hardware.
+      CONFIG_ESP_CONSOLE_UART_DEFAULT: y
       CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: n
       CONFIG_ESP_MAIN_TASK_STACK_SIZE: "8192"
 
