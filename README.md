@@ -73,7 +73,7 @@ Progress in this file is the source of truth. Update it here, then copy the same
 | LD2420 | 8 m (micro-motion 6 m) | 0.70 m | Completed |
 | LD2450A | 2 m | 0.2 m (sensing accuracy) | Developing |
 | LD6002 | 1.5 m (breath / heart) | — | Developing |
-| RD-03E | 6 m (micro-motion 3.5 m) | ±5 cm / ±5% (accuracy) | Developing |
+| RD-03E | 6 m (micro-motion 3.5 m) | ±5 cm / ±5% (accuracy) | Completed |
 
 LD2411S `Completed` covers the basic acceptance scope only: non-probe firmware
 boot with Wi-Fi and ESPHome API, Home Assistant entity binding, radar frame
@@ -84,6 +84,12 @@ Not covered: accuracy against the manual figures, long-run stability, the full
 configuration write surface, and dynamic consistency between the card's distance
 arc and the entity value. BLE Improv provisioning is not available on this
 model; see `tests/ld2411s-esp32c3.factory.yaml`.
+
+RD-03E `Completed` covers one device only: basic web, standard OTA with one
+ordinary restart, and one Home Assistant card. Distance is radial. Room
+coordinates are a projection, not a measured 2D position. Timed boot
+confirmation, crash rollback, power loss, soak, diagnostics and BLE Improv are
+not covered.
 
 ### 2D radars
 

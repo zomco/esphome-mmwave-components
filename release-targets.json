@@ -71,6 +71,14 @@
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2411s-esp32c3.factory.yaml"
+    },
+    {
+      "id": "rd03e",
+      "name": "RD-03E",
+      "dimension": "1D",
+      "status": "Completed",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/rd03e-esp32c3.factory.yaml"
     }
   ],
   "boards": [
