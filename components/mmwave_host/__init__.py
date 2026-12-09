@@ -6,7 +6,10 @@ from pathlib import Path
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import wifi
-from esphome.components.esp32 import add_idf_sdkconfig_option
+from esphome.components.esp32 import (
+    add_idf_sdkconfig_option,
+    is_idf_sdkconfig_option_enabled,
+)
 from esphome.const import CONF_ID
 from esphome.core import CoroPriority, coroutine_with_priority
 
@@ -133,6 +136,11 @@ def _cxx_string(name, value):
 
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _own_usb_serial_jtag() -> None:
+    # Shipped host profiles keep native USB for MWCP. A diagnostic build that
+    # already selected the USB Serial/JTAG console is the one exception:
+    # forcing NONE removes the VFS driver while logger still calls it.
+    if is_idf_sdkconfig_option_enabled("CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG"):
+        return
     add_idf_sdkconfig_option("CONFIG_ESP_CONSOLE_NONE", True)
     add_idf_sdkconfig_option("CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG", False)
 
