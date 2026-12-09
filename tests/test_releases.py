@@ -1108,6 +1108,129 @@ class Ld2411sFactoryStampTest(unittest.TestCase):
 
 
 
+class Rd03eFactoryStampTest(unittest.TestCase):
+    """The RD03E factory must stamp a channel that matches its stamped version.
+
+    scripts/releases.py stamp() rewrites only the factory file. The included
+    core keeps release_channel: development, so the factory itself must carry
+    the placeholder. These tests call the real stamp and the real ESPHome
+    merge, then generate code from a temporary copy.
+    """
+
+    FACTORY_REL = 'tests/rd03e-esp32c3.factory.yaml'
+    VERSION = 'v0.1.0-alpha.999'
+    OTA = 'https://zomco.github.io/mmwave-flasher/rd03e-ESP32-C3/manifest.json'
+
+    def _copy_tree(self, root: Path) -> None:
+        for rel in (
+            self.FACTORY_REL,
+            'tests/rd03e-esp32c3.yaml',
+            'tests/common/rd03e.yaml',
+            'tests/common/_device.yaml',
+            'tests/common/_areas_1d.yaml',
+        ):
+            src = ROOT / rel
+            dst = root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(src.read_text(encoding='utf-8'), encoding='utf-8')
+        shutil.copytree(ROOT / 'components', root / 'components')
+
+    def test_factory_declares_channel_placeholder_and_flasher_ota_url(self):
+        text = (ROOT / self.FACTORY_REL).read_text(encoding='utf-8')
+        self.assertRegex(text, r'(?m)^mmwave_host:\s*\n(?:.*\n)*?\s+release_channel:\s*development\s*$')
+        self.assertIn(self.OTA, text)
+        self.assertNotIn('mmwave-component/rd03e', text)
+        self.assertNotIn('esp32_improv:', text)
+
+    def test_unstamped_factory_merges_to_development(self):
+        try:
+            from esphome import config as esphome_config
+            from esphome.core import CORE
+        except ModuleNotFoundError:
+            self.skipTest('esphome is not importable in this environment')
+        CORE.reset()
+        CORE.config_path = ROOT / self.FACTORY_REL
+        CORE.dashboard = None
+        merged = esphome_config.load_config(command_line_substitutions={})
+        self.assertEqual(merged['esphome']['project']['version'], 'dev')
+        self.assertEqual(merged['esphome']['project']['name'], 'mmwave-radar.rd03e')
+        self.assertEqual(merged['mmwave_host']['release_channel'], 'development')
+        self.assertEqual(merged['update'][0]['source'], self.OTA)
+
+    def test_stamp_sets_alpha_version_and_channel_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_tree(root)
+            orig_root = r.ROOT
+            r.ROOT = root
+            try:
+                r.stamp(self.FACTORY_REL, self.VERSION)
+            finally:
+                r.ROOT = orig_root
+            stamped = (root / self.FACTORY_REL).read_text(encoding='utf-8')
+            self.assertIn(f'version: "{self.VERSION}"', stamped)
+            self.assertRegex(stamped, r'(?m)^\s+release_channel:\s*alpha\s*$')
+            self.assertNotRegex(stamped, r'(?m)^\s+release_channel:\s*development\s*$')
+            self.assertIn('version: dev', (ROOT / self.FACTORY_REL).read_text(encoding='utf-8'))
+
+    def test_stamped_factory_merges_and_generates(self):
+        """Merged config and codegen must both accept the stamped Alpha channel."""
+        import subprocess
+        import sys
+
+        try:
+            from esphome import config as esphome_config
+            from esphome.core import CORE
+        except ModuleNotFoundError:
+            self.skipTest('esphome is not importable in this environment')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_tree(root)
+            orig_root = r.ROOT
+            r.ROOT = root
+            try:
+                r.stamp(self.FACTORY_REL, self.VERSION)
+            finally:
+                r.ROOT = orig_root
+
+            CORE.reset()
+            CORE.config_path = root / self.FACTORY_REL
+            CORE.dashboard = None
+            merged = esphome_config.load_config(command_line_substitutions={})
+            self.assertEqual(merged['esphome']['project']['version'], self.VERSION)
+            self.assertEqual(merged['mmwave_host']['release_channel'], 'alpha')
+
+            proc = subprocess.run(
+                [sys.executable, '-m', 'esphome', 'compile', str(root / self.FACTORY_REL), '--only-generate'],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout[-2000:] + proc.stderr[-2000:])
+            self.assertNotIn("must be 'alpha'", proc.stderr + proc.stdout)
+
+    def test_stamp_refuses_mmwave_host_without_placeholder(self):
+        import re
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._copy_tree(root)
+            factory = root / self.FACTORY_REL
+            factory.write_text(
+                re.sub(r'(?m)^\s*release_channel:\s*development\s*\n?', '', factory.read_text(encoding='utf-8')),
+                encoding='utf-8',
+            )
+            orig_root = r.ROOT
+            r.ROOT = root
+            try:
+                with self.assertRaisesRegex(ValueError, 'release_channel'):
+                    r.stamp(self.FACTORY_REL, self.VERSION)
+            finally:
+                r.ROOT = orig_root
+
+
 class Ld2453FactoryStampTest(unittest.TestCase):
     """LD2453 factory points to mmwave-flasher Pages and stamps mmwave_host.release_channel as the proposed eighth catalog target. Public Completed status still needs maintainer approval."""
 
