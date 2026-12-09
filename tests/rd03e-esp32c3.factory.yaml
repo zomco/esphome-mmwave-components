@@ -16,12 +16,15 @@ dashboard_import:
   package_import_url: github://zomco/mmwave-component/tests/rd03e-esp32c3.yaml@main
   import_full_config: true
 
-# Sets up Bluetooth LE (Only on ESP32) to allow the user
-# to provision wifi credentials to the device.
-esp32_improv:
-  authorizer: none
-
-# Serial Improv is not included. Native USB belongs to MWCP.
+# BLE provisioning is absent. On the 2026-12-08 RD03E factory image,
+# esp32_improv's controller init hit an interrupt watchdog in
+# btdm_controller_on_reset and the following boot marked esp32_ble FAILED.
+# Native USB belongs to MWCP, so serial Improv stays absent too.
+#
+# Provisioning that remains available:
+#   - Wi-Fi credentials already stored in NVS reconnect automatically.
+#   - MWCP WIFI_PROVISION over the native USB console.
+#   - The ESPHome fallback AP named "${friendly_name} Fallback".
 
 # Used to pull OTA updates
 http_request:
