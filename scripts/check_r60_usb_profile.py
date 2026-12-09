@@ -69,10 +69,16 @@ def tree_errors():
     device = (ROOT / "tests/common/_device.yaml").read_text(encoding="utf-8")
     if key_present(device, "improv_serial:"):
         errors.append("_device.yaml must not itself declare improv_serial")
-    for name in ("ld2450.yaml", "r60abd1.yaml"):
-        text = (ROOT / "tests/common" / name).read_text(encoding="utf-8")
-        if "_standard_device.yaml" not in text:
-            errors.append(f"{name} lost serial Improv")
+    # LD2450 is an MWCP core. Native USB belongs to the host, so serial
+    # Improv must stay out. r60abd1.yaml is the non-MWCP core and keeps it.
+    ld2450 = (ROOT / "tests/common/ld2450.yaml").read_text(encoding="utf-8")
+    if "_standard_device.yaml" in ld2450 or key_present(ld2450, "improv_serial:"):
+        errors.append("LD2450 MWCP core regained serial Improv")
+    if "_device.yaml" not in ld2450:
+        errors.append("LD2450 MWCP core lost the shared device package")
+    r60_plain = (ROOT / "tests/common/r60abd1.yaml").read_text(encoding="utf-8")
+    if "_standard_device.yaml" not in r60_plain:
+        errors.append("r60abd1.yaml lost serial Improv")
     return errors
 
 

@@ -23,6 +23,13 @@ esp32:
   framework:
     type: esp-idf
     sdkconfig_options:
+      # IDF 5.5 compiles usb_serial_jtag_vfs only when this choice is actually
+      # USB Serial/JTAG. Setting that symbol alone leaves the UART default
+      # selected, so logger's VFS calls do not link.
+      CONFIG_ESP_CONSOLE_UART_DEFAULT: n
+      CONFIG_ESP_CONSOLE_USB_CDC: n
+      CONFIG_ESP_CONSOLE_UART_CUSTOM: n
+      CONFIG_ESP_CONSOLE_NONE: n
       CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG: y
       CONFIG_ESP_MAIN_TASK_STACK_SIZE: "8192"
 
