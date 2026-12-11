@@ -115,6 +115,9 @@ struct MwcpSample {
   uint32_t sample_ms = 0;
   bool has_presence = false;
   bool presence = false;
+  // The UART stopped. This is not a measured absence and must not keep the
+  // previous target. Default false so other models are unchanged.
+  bool link_expired = false;
   bool has_distance = false;
   uint16_t distance_cm = 0;
   bool has_z = false;
@@ -140,6 +143,19 @@ struct MwcpSample {
 typedef void (*MwcpObserver)(const MwcpSample &sample, void *user);
 
 inline void apply_frame(RadarView &view, const MwcpSample &sample) {
+  if (sample.link_expired) {
+    view.has_presence = false;
+    view.presence = false;
+    view.has_distance = false;
+    view.target_n = 0;
+    view.has_xy = false;
+    view.has_z = false;
+    view.has_speed = false;
+    view.has_motion = false;
+    view.has_moving_energy = false;
+    view.has_still_energy = false;
+    return;
+  }
   view.seen_frame = true;
   view.last_frame_ms = sample.sample_ms;
   view.frames++;
@@ -171,7 +187,9 @@ inline void apply_frame(RadarView &view, const MwcpSample &sample) {
     view.has_distance = true;
     view.distance_cm = sample.distance_cm;
     view.distance_ms = sample.sample_ms;
-  } else if (sample.has_presence && !sample.presence) {
+  } else if (sample.has_presence) {
+    // A same-frame sample that omits distance does not keep the previous
+    // measurement. Absence and unknown distance are different presence values.
     view.has_distance = false;
   }
   if (sample.has_z) {

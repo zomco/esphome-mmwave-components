@@ -939,6 +939,22 @@ int main() {
   legacy.z = 220;
   expect(!broken.migrate_legacy(legacy), "no silent factory reset");
 
+  // A coloured ESPHome log line must reach the logs stream. The JSON escaper
+  // rejects bytes below 0x20, so ANSI escapes used to drop every line and the
+  // stream stayed empty while logs_dropped climbed.
+  mwcp_host::Service logsvc;
+  logsvc.begin(id, "0123456789abcdef0123456789abcdef");
+  expect(hello(logsvc, out, sizeof(out), &sid), "log service hello");
+  call(logsvc, 1000, sid, 41, 0x0030, "{\"streams\":[{\"id\":\"logs\",\"max_rate_hz\":20}]}", out, sizeof(out), &sid,
+       &sent);
+  expect(sent, "logs subscribed");
+  logsvc.push_log_at("\033[0;33m[W][ld2412:070]: link expired\033[0m", 1000, "warn");
+  char logevent[2048];
+  uint16_t logcode = 0;
+  expect(logsvc.next_event(logevent, sizeof(logevent), &logcode) && logcode == 0x8005, "coloured log event");
+  expect(std::strstr(logevent, "link expired") != nullptr && std::strstr(logevent, "\033") == nullptr,
+         "log text without escapes");
+
   if (g_failed)
     return 1;
   std::printf("mwcp service test passed\n");

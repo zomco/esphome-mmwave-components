@@ -12,6 +12,7 @@
 #include <vector>
 #include <array>
 #include <cstdint>
+#include <cstddef>
 
 namespace esphome {
 namespace ld2412 {
@@ -66,6 +67,11 @@ class ld2412Component : public Component, public uart::UARTDevice, public esphom
       area_occupied_[i] = s;
   }
   void set_distance_resolution(float v) { distance_resolution_ = v; }
+  /// Engineering mode needs a config session that silences reporting while it
+  /// runs, and a session that fails part-way can leave the module silent. The
+  /// core path (presence and distance) needs no command at all, so the session
+  /// only runs when this is enabled.
+  void set_engineering_mode(bool v) { engineering_mode_ = v; }
 
   // ── Sensor setters ──
   void set_presence_sensor(binary_sensor::BinarySensor *s) { presence_sensor_ = s; }
@@ -91,9 +97,11 @@ class ld2412Component : public Component, public uart::UARTDevice, public esphom
 
  protected:
   void readline_(int readch);
-  void handle_periodic_data_();
-  bool handle_ack_data_();
+  void consume_frames_();
+  void handle_periodic_data_(size_t frame_len);
+  bool handle_ack_data_(size_t frame_len);
   void send_command_(uint8_t command_str, const uint8_t *command_value, uint8_t command_value_len);
+  void service_boot_(uint32_t now);
   void publish_areas_();
 
   uint32_t mock_active_until_{0};
@@ -107,9 +115,47 @@ class ld2412Component : public Component, public uart::UARTDevice, public esphom
   binary_sensor::BinarySensor *area_occupied_[mmwave_area::Occupancy::kAreas]{};
   binary_sensor::BinarySensor *presence_sensor_ = nullptr;
 
-  // UART 静默看门狗：记录最后一次收到串口字节的时刻。
+  // UART 静默看门狗：记录最后一次收到串口字节的时刻。它只说明物理链路上有
+  // 字节，不说明雷达给出过有效测量。
 
   uint32_t last_rx_ms_{0};
+  // 最后一次通过结构校验的数据帧。过期判断只看它：无效帧既不刷新新鲜度，
+  // 也不伪造无人。
+  uint32_t last_valid_ms_{0};
+  bool link_expired_sent_{false};
+
+  // Boot command session. Protocol 2.4.1: enable config, wait for ACK, then
+  // the engineering command, wait for ACK, then end config with no value.
+  // The session only starts once the module is reporting (or after a bounded
+  // wait), and a failed session still sends end-config so the module is never
+  // left in config mode, where it reports nothing.
+  enum class BootPhase : uint8_t {
+    kIdle,
+    kWaitReady,
+    kWaitEnable,
+    kWaitEngineering,
+    kWaitEnd,
+    kWaitCleanup,
+    kDone,
+    kFailed
+  };
+  BootPhase boot_phase_{BootPhase::kIdle};
+  uint32_t boot_started_ms_{0};
+  uint32_t boot_deadline_ms_{0};
+  uint8_t boot_tries_{0};
+  bool boot_ack_seen_{false};
+  uint8_t boot_ack_cmd_{0};
+  bool boot_ack_ok_{false};
+  bool data_frame_seen_{false};
+  bool engineering_mode_{false};
+  // Bounded recovery for a module that stopped reporting: a module left in
+  // config mode reports nothing, and end-config is the documented way out.
+  bool recovery_sent_{false};
+  uint32_t recovery_started_ms_{0};
+  uint32_t boot_ms_{0};
+  uint8_t recovery_tries_{0};
+  void start_cleanup_(uint32_t now);
+  void service_recovery_(uint32_t now);
 
   void check_uart_stale_(uint32_t now);
 

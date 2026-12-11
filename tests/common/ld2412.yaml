@@ -38,6 +38,10 @@ uart:
   data_bits: 8
   parity: NONE
   stop_bits: 1
+  # The host loop can stall for a second or more while it serves a web
+  # console session. At ~130 B/s the 256-byte default ring overflowed and the
+  # dropped frames looked like a silent radar (COM27, 2026-12-10).
+  rx_buffer_size: 2048
 
 # =============================================================================
 # 校准参数（globals）持久化
@@ -91,6 +95,15 @@ globals:
 ld2412:
   id: radar
   uart_id: uart_ld2412
+  # Engineering mode is off here on purpose: it needs a config session that
+  # silences reporting while it runs, and a session that fails part-way can
+  # leave the module silent. The gate energies and the light value only exist
+  # in engineering mode, so this definition does not declare them; every
+  # declared entity publishes on the default build.
+  #
+  # To get them back, declare `light:` and `g0:` … `g13:` again and add
+  # `engineering_mode: true` to this block. Declaring them without the key
+  # turns engineering mode on for compatibility with older configs.
 
   presence:
     name: "Presence"
@@ -113,79 +126,10 @@ ld2412:
     unit_of_measurement: "cm"
   stationary_energy:
     name: "Stationary Energy"
-  light:
-    name: "Light Sensor"
+  detection_distance:
+    name: "Detection Distance"
+    unit_of_measurement: "cm"
 
-  g0:
-    gate_move_energy:
-      name: "G0 Move Energy"
-    gate_still_energy:
-      name: "G0 Still Energy"
-  g1:
-    gate_move_energy:
-      name: "G1 Move Energy"
-    gate_still_energy:
-      name: "G1 Still Energy"
-  g2:
-    gate_move_energy:
-      name: "G2 Move Energy"
-    gate_still_energy:
-      name: "G2 Still Energy"
-  g3:
-    gate_move_energy:
-      name: "G3 Move Energy"
-    gate_still_energy:
-      name: "G3 Still Energy"
-  g4:
-    gate_move_energy:
-      name: "G4 Move Energy"
-    gate_still_energy:
-      name: "G4 Still Energy"
-  g5:
-    gate_move_energy:
-      name: "G5 Move Energy"
-    gate_still_energy:
-      name: "G5 Still Energy"
-  g6:
-    gate_move_energy:
-      name: "G6 Move Energy"
-    gate_still_energy:
-      name: "G6 Still Energy"
-  g7:
-    gate_move_energy:
-      name: "G7 Move Energy"
-    gate_still_energy:
-      name: "G7 Still Energy"
-  g8:
-    gate_move_energy:
-      name: "G8 Move Energy"
-    gate_still_energy:
-      name: "G8 Still Energy"
-  g9:
-    gate_move_energy:
-      name: "G9 Move Energy"
-    gate_still_energy:
-      name: "G9 Still Energy"
-  g10:
-    gate_move_energy:
-      name: "G10 Move Energy"
-    gate_still_energy:
-      name: "G10 Still Energy"
-  g11:
-    gate_move_energy:
-      name: "G11 Move Energy"
-    gate_still_energy:
-      name: "G11 Still Energy"
-  g12:
-    gate_move_energy:
-      name: "G12 Move Energy"
-    gate_still_energy:
-      name: "G12 Still Energy"
-  g13:
-    gate_move_energy:
-      name: "G13 Move Energy"
-    gate_still_energy:
-      name: "G13 Still Energy"
 
   # carried over from the component config
   radar_x: 0.0

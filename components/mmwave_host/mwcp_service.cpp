@@ -831,8 +831,39 @@ void Service::push_log_at(const char *message, uint32_t sample_ms, const char *l
   // scratch buffers together exceed what the 3.5 KiB main task stack can spare.
   // Single-threaded (the in_log_ guard prevents reentry); every buffer is
   // written before it is read.
+  //
+  // ESPHome log lines carry ANSI colour escapes. json_escape() rejects every
+  // byte below 0x20, so those lines were dropped before they reached the logs
+  // stream and logs_dropped kept climbing with an empty stream. Drop the
+  // escape sequences and turn any other control byte into a space first.
+  static char plain[513];
+  {
+    size_t w = 0;
+    for (size_t i = 0; message[i] != 0 && w + 1 < sizeof(plain); i++) {
+      const unsigned char c = static_cast<unsigned char>(message[i]);
+      if (c == 0x1B) {
+        size_t j = i + 1;
+        while (message[j] != 0 && !((message[j] >= 'A' && message[j] <= 'Z') || (message[j] >= 'a' && message[j] <= 'z')))
+          j++;
+        if (message[j] == 0)
+          break;  // unterminated escape: drop the rest of the line
+        i = j;    // the loop step skips the final byte of the sequence
+        continue;
+      }
+      if (c < 0x20 || c == 0x7F) {
+        if (c == '\n' || c == '\r' || c == '\t') {
+          plain[w++] = static_cast<char>(c);
+          continue;
+        }
+        plain[w++] = ' ';
+        continue;
+      }
+      plain[w++] = static_cast<char>(c);
+    }
+    plain[w] = 0;
+  }
   static char clean[513];
-  if (!redact_secrets(message, clean, sizeof(clean))) {
+  if (!redact_secrets(plain, clean, sizeof(clean))) {
     logs_dropped_++;
     return;
   }

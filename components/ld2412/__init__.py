@@ -1,5 +1,6 @@
 import esphome.codegen as cg
 import importlib
+import logging
 from pathlib import Path
 import esphome.config_validation as cv
 from esphome.components import uart, binary_sensor, sensor
@@ -10,6 +11,8 @@ from esphome.const import (
     DEVICE_CLASS_PRESENCE,
     UNIT_CENTIMETER,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 DEPENDENCIES = ["uart"]
 AUTO_LOAD = ["binary_sensor", "sensor"]
@@ -38,7 +41,14 @@ CONF_MOVING_DISTANCE = "moving_distance"
 CONF_MOVING_ENERGY = "moving_energy"
 CONF_STATIONARY_DISTANCE = "stationary_distance"
 CONF_STATIONARY_ENERGY = "stationary_energy"
+CONF_DETECTION_DISTANCE = "detection_distance"
 CONF_LIGHT_SENSOR = "light"
+# Engineering mode is diagnostic: it adds the per-gate energies and the light
+# value, and it needs a config session that silences reporting while it runs.
+# The key has no default on purpose: a config that declares the diagnostic
+# entities without setting the key keeps the historical behaviour, while a
+# config that sets it to false gets no diagnostic entities at all.
+CONF_ENGINEERING_MODE = "engineering_mode"
 
 # Gate Energy Sensors
 CONF_GATE_MOVE_ENERGY = "gate_move_energy"
@@ -74,6 +84,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ROLL, default=0.0): cv.float_range(min=-90.0, max=90.0),
             # 边界外的目标（隔墙鬼影）默认不计入 presence
             cv.Optional(CONF_BOUNDARY_GATES_PRESENCE, default=True): cv.boolean,
+            cv.Optional(CONF_ENGINEERING_MODE): cv.boolean,
             cv.Optional(CONF_DISTANCE_MIN, default=0.0): cv.float_,
             cv.Optional(CONF_DISTANCE_MAX, default=0.0): cv.float_,
             
@@ -104,6 +115,11 @@ CONFIG_SCHEMA = cv.All(
                 accuracy_decimals=0,
             ),
             cv.Optional(CONF_STATIONARY_ENERGY): sensor.sensor_schema(
+                accuracy_decimals=0,
+            ),
+            cv.Optional(CONF_DETECTION_DISTANCE): sensor.sensor_schema(
+                unit_of_measurement=UNIT_CENTIMETER,
+                device_class=DEVICE_CLASS_DISTANCE,
                 accuracy_decimals=0,
             ),
             cv.Optional(CONF_LIGHT_SENSOR): sensor.sensor_schema(
@@ -156,6 +172,25 @@ async def to_code(config):
     await cg.register_component(var, config)
     await uart.register_uart_device(var, config)
 
+    # The gate energies and the light value only exist in engineering mode, so a
+    # config that declares them without setting the key keeps the historical
+    # behaviour. A config that sets the key to false declares entities that
+    # could never publish; they are dropped instead of left dead.
+    diagnostics_declared = CONF_LIGHT_SENSOR in config or any(f"g{x}" in config for x in range(14))
+    engineering_mode = config.get(CONF_ENGINEERING_MODE, False)
+    if diagnostics_declared and not engineering_mode:
+        if CONF_ENGINEERING_MODE in config:
+            _LOGGER.warning(
+                "ld2412: gate energies and the light sensor are declared while engineering_mode is false; "
+                "they will not be created"
+            )
+        else:
+            engineering_mode = True
+            _LOGGER.warning(
+                "ld2412: gate energies or the light sensor are declared, so engineering_mode was enabled; "
+                "set engineering_mode: false and remove them to keep the module read-only"
+            )
+
     # Calibration parameters
     cg.add(var.set_radar_x(config[CONF_RADAR_X]))
     cg.add(var.set_radar_y(config[CONF_RADAR_Y]))
@@ -164,6 +199,7 @@ async def to_code(config):
     cg.add(var.set_pitch(config[CONF_PITCH]))
     cg.add(var.set_roll(config[CONF_ROLL]))
     cg.add(var.set_boundary_gates_presence(config[CONF_BOUNDARY_GATES_PRESENCE]))
+    cg.add(var.set_engineering_mode(engineering_mode))
     cg.add(var.set_distance_min(config[CONF_DISTANCE_MIN]))
     cg.add(var.set_distance_max(config[CONF_DISTANCE_MAX]))
 
@@ -189,7 +225,10 @@ async def to_code(config):
     if CONF_STATIONARY_ENERGY in config:
         sens = await sensor.new_sensor(config[CONF_STATIONARY_ENERGY])
         cg.add(var.set_stationary_energy_sensor(sens))
-    if CONF_LIGHT_SENSOR in config:
+    if CONF_DETECTION_DISTANCE in config:
+        sens = await sensor.new_sensor(config[CONF_DETECTION_DISTANCE])
+        cg.add(var.set_detection_distance_sensor(sens))
+    if CONF_LIGHT_SENSOR in config and engineering_mode:
         sens = await sensor.new_sensor(config[CONF_LIGHT_SENSOR])
         cg.add(var.set_light_sensor(sens))
         
@@ -206,11 +245,12 @@ async def to_code(config):
         sens = await binary_sensor.new_binary_sensor(config[CONF_IN_BOUNDARY])
         cg.add(var.set_in_boundary_sensor(sens))
         
-    for x in range(14):
-        if gate_conf := config.get(f"g{x}"):
-            if move_config := gate_conf.get(CONF_GATE_MOVE_ENERGY):
-                sens = await sensor.new_sensor(move_config)
-                cg.add(var.set_gate_move_sensor(x, sens))
-            if still_config := gate_conf.get(CONF_GATE_STILL_ENERGY):
-                sens = await sensor.new_sensor(still_config)
-                cg.add(var.set_gate_still_sensor(x, sens))
+    if engineering_mode:
+        for x in range(14):
+            if gate_conf := config.get(f"g{x}"):
+                if move_config := gate_conf.get(CONF_GATE_MOVE_ENERGY):
+                    sens = await sensor.new_sensor(move_config)
+                    cg.add(var.set_gate_move_sensor(x, sens))
+                if still_config := gate_conf.get(CONF_GATE_STILL_ENERGY):
+                    sens = await sensor.new_sensor(still_config)
+                    cg.add(var.set_gate_still_sensor(x, sens))

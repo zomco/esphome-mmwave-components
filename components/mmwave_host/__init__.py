@@ -5,7 +5,7 @@ from pathlib import Path
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import wifi
+from esphome.components import logger, wifi
 from esphome.components.esp32 import (
     add_idf_sdkconfig_option,
     is_idf_sdkconfig_option_enabled,
@@ -148,6 +148,11 @@ async def _own_usb_serial_jtag() -> None:
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+    # The host forwards ESPHome log lines on the MWCP logs stream, so it needs
+    # its own listener slot. Without this request ESPHome sizes the listener
+    # vector from api and web_server only; the host registers last and was
+    # silently dropped, leaving the logs stream permanently empty.
+    logger.request_log_listener()
     # A scan is started only when ESPHome can prove which scan a completion
     # belongs to: the pinned patch adds start_scan_for_component() and a
     # completion listener that echoes the request's generation. On stock ESPHome
