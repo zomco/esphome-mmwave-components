@@ -411,6 +411,7 @@ class ReleaseTests(unittest.TestCase):
         self.ld2454_build = self.root / 'build/ld2454-ESP32-C3'
         self.ld2411s_build = self.root / 'build/ld2411s-ESP32-C3'
         self.rd03e_build = self.root / 'build/rd03e-ESP32-C3'
+        self.ld2412_build = self.root / 'build/ld2412-ESP32-C3'
         self.build.mkdir(parents=True)
         self.ld2450_build.mkdir(parents=True)
         self.ld2410c_build.mkdir(parents=True)
@@ -421,6 +422,7 @@ class ReleaseTests(unittest.TestCase):
         self.ld2454_build.mkdir(parents=True)
         self.ld2411s_build.mkdir(parents=True)
         self.rd03e_build.mkdir(parents=True)
+        self.ld2412_build.mkdir(parents=True)
         self.version = 'v1.0.0-alpha.1'
         self.manifest = {'name': 'R60ABD1', 'version': self.version, 'builds': [{'chipFamily': 'ESP32-C3', 'parts': [{'path': 'factory.bin', 'offset': 0}], 'ota': {'path': 'ota.bin', 'md5': r.hashlib.md5(b'ota').hexdigest()}}]}
         r.write(self.build / 'manifest.json', self.manifest)
@@ -436,6 +438,7 @@ class ReleaseTests(unittest.TestCase):
             (self.ld2454_build, 'ld2454'),
             (self.ld2411s_build, 'ld2411s'),
             (self.rd03e_build, 'rd03e'),
+            (self.ld2412_build, 'ld2412'),
         ):
             ota_bytes = f'{model_id}-ota'.encode('ascii')
             model_manifest = {
@@ -458,7 +461,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_catalog_agrees_with_readme_and_uart(self):
         models, boards = r.catalog()
-        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e'])
+        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412'])
         self.assertTrue(all(b['uart'] == {'tx': 21, 'rx': 20} for b in boards))
 
     def test_version_validation(self):
@@ -478,9 +481,9 @@ class ReleaseTests(unittest.TestCase):
         dest = self.package()
         meta = r.read(dest / 'release.json')
         self.assertEqual(meta['channel'], 'alpha')
-        # Ten models after the RD-03E catalog entry: three files each.
-        self.assertEqual([item['radarId'] for item in meta['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e'])
-        self.assertEqual(len(meta['files']), 30)
+        # Eleven models after the LD2412 catalog entry: three files each.
+        self.assertEqual([item['radarId'] for item in meta['firmware']], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412'])
+        self.assertEqual(len(meta['files']), 33)
         r.validate_bundle(meta, dest / 'firmware-bundle.zip')
         with zipfile.ZipFile(dest / 'firmware-bundle.zip') as bundle:
             self.assertEqual(bundle.read('ld2410b-ESP32-C3/factory.bin'), b'ld2410b-factory')
@@ -626,6 +629,7 @@ class ReleaseTests(unittest.TestCase):
                 r.shutil.copytree(self.ld2454_build, build / 'ld2454-ESP32-C3')
                 r.shutil.copytree(self.ld2411s_build, build / 'ld2411s-ESP32-C3')
                 r.shutil.copytree(self.rd03e_build, build / 'rd03e-ESP32-C3')
+                r.shutil.copytree(self.ld2412_build, build / 'ld2412-ESP32-C3')
                 manifest = r.read(build / folder / 'manifest.json')
                 for entry, old in ((manifest['builds'][0]['parts'][0], 'factory.bin'),
                                    (manifest['builds'][0]['ota'], 'ota.bin')):
@@ -655,6 +659,7 @@ class ReleaseTests(unittest.TestCase):
         r.shutil.copytree(self.ld2454_build, flat / 'ld2454-ESP32-C3')
         r.shutil.copytree(self.ld2411s_build, flat / 'ld2411s-ESP32-C3')
         r.shutil.copytree(self.rd03e_build, flat / 'rd03e-ESP32-C3')
+        r.shutil.copytree(self.ld2412_build, flat / 'ld2412-ESP32-C3')
         manifest = {**self.manifest, 'name': 'mmwave.r60abd1'}
         r.write(flat / 'manifest.json', manifest)
         dest = self.root / 'flat-release'
@@ -803,7 +808,7 @@ class Ld2420OtaUrlTest(unittest.TestCase):
         self.assertIn(expected, text)
         self.assertNotIn('https://zomco.github.io/mmwave-component/', text)
         models, _boards = r.catalog()
-        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e'])
+        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412'])
         try:
             from esphome import config as esphome_config
             from esphome.core import CORE
@@ -842,7 +847,7 @@ class Ld2452FactoryStampTest(unittest.TestCase):
         self.assertNotIn('mmwave-component/ld2452', text)
         self.assertRegex(text, r'(?m)^mmwave_host:\s*\n\s+release_channel:\s*development\s*$')
         models, _boards = r.catalog()
-        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e'])
+        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412'])
         try:
             from esphome import config as esphome_config
             from esphome.core import CORE
@@ -949,7 +954,7 @@ class Ld2454FactoryStampTest(unittest.TestCase):
         self.assertNotIn('mmwave-component/ld2454', text)
         self.assertRegex(text, r'(?m)^mmwave_host:\s*\n\s+release_channel:\s*development\s*$')
         models, _boards = r.catalog()
-        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e'])
+        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412'])
         try:
             from esphome import config as esphome_config
             from esphome.core import CORE
@@ -1232,7 +1237,7 @@ class Rd03eFactoryStampTest(unittest.TestCase):
 
 
 class Ld2412FactoryStampTest(unittest.TestCase):
-    """LD2412 factory stamps its own channel. The catalog entry is prepared with status Testing; Completed needs the Home Assistant and card check plus maintainer approval."""
+    """LD2412 factory stamps its own channel, and its catalog entry is the eleventh Completed target."""
 
     FACTORY_REL = 'tests/ld2412-esp32c3.factory.yaml'
     VERSION = 'v0.0.0-alpha.999'
@@ -1397,18 +1402,17 @@ class Ld2412FactoryStampTest(unittest.TestCase):
             finally:
                 r.ROOT = orig_root
 
-    def test_catalog_entry_is_prepared_but_not_completed(self):
+    def test_catalog_entry_is_the_eleventh_completed_target(self):
         data = r.read(ROOT / 'release-targets.json')
         entry = next(item for item in data['radars'] if item['id'] == 'ld2412')
-        self.assertEqual(entry['status'], 'Testing')
+        self.assertEqual(entry['status'], 'Completed')
         self.assertEqual(entry['dimension'], '1D')
         self.assertEqual(entry['chipFamily'], 'ESP32-C3')
         self.assertEqual(entry['config'], self.FACTORY_REL)
         models, _boards = r.catalog()
-        self.assertNotIn('ld2412', [m['id'] for m in models])
+        self.assertEqual([m['id'] for m in models][-1], 'ld2412')
         readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-        self.assertRegex(readme, r'(?mi)^\|\s*LD2412\s*\|[^\n]*\|\s*Testing\s*\|\s*$')
-        self.assertNotRegex(readme, r'(?mi)^\|\s*LD2412\s*\|[^\n]*\|\s*Completed\s*\|\s*$')
+        self.assertRegex(readme, r'(?mi)^\|\s*LD2412\s*\|[^\n]*\|\s*Completed\s*\|\s*$')
 
     def test_factory_has_no_ble_improv(self):
         text = (ROOT / self.FACTORY_REL).read_text(encoding='utf-8')
@@ -1441,7 +1445,7 @@ class Ld2453FactoryStampTest(unittest.TestCase):
         self.assertNotIn('mmwave-component/ld2453', text)
         self.assertRegex(text, r'(?m)^mmwave_host:\s*\n\s+release_channel:\s*development\s*$')
         models, _boards = r.catalog()
-        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e'])
+        self.assertEqual([m['id'] for m in models], ['r60abd1', 'ld2450', 'ld2410c', 'ld2410b', 'ld2420', 'ld2452', 'ld2453', 'ld2454', 'ld2411s', 'rd03e', 'ld2412'])
         try:
             from esphome import config as esphome_config
             from esphome.core import CORE

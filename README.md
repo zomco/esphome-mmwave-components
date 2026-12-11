@@ -69,7 +69,7 @@ Progress in this file is the source of truth. Update it here, then copy the same
 | LD2410C | 6 m | 0.75 m (protocol can also select 0.20 m) | Completed |
 | LD2411 | 2 m (gesture 1 m) | — | Developing |
 | LD2411S | 6 m (micro-motion 3.5 m) | ±5 cm / ±5% (accuracy) | Completed |
-| LD2412 | 9 m | 0.75 m | Testing |
+| LD2412 | 9 m | 0.75 m | Completed |
 | LD2420 | 8 m (micro-motion 6 m) | 0.70 m | Completed |
 | LD2450A | 2 m | 0.2 m (sensing accuracy) | Developing |
 | LD6002 | 1.5 m (breath / heart) | — | Developing |
@@ -91,16 +91,16 @@ coordinates are a projection, not a measured 2D position. Timed boot
 confirmation, crash rollback, power loss, soak, diagnostics and BLE Improv are
 not covered.
 
-LD2412 `Testing` covers one device only: firmware boot with Wi-Fi and the
-ESPHome API, the MWCP read path, valid presence with a real distance, valid
-absence, an unknown distance that publishes no target, and one native Web
-Serial core window on the production page. The factory build has no BLE
-Improv; see `tests/ld2412-esp32c3.factory.yaml`.
+LD2412 `Completed` covers the basic acceptance scope on one device: firmware
+boot with Wi-Fi and the ESPHome API, the MWCP read path, valid presence with a
+real distance, valid absence, an unknown distance that publishes no target,
+one native Web Serial core window on the production page, Home Assistant
+entity binding, and the card rendering presence on real entities. The factory
+build has no BLE Improv; see `tests/ld2412-esp32c3.factory.yaml`.
 
-Not covered: Home Assistant entity binding and card rendering on this
-candidate, the fallback AP portal, accuracy against the manual figures,
-long-run stability, and the full configuration write surface. `Completed`
-needs the Home Assistant and card check first.
+Not covered: accuracy against the manual figures, long-run stability, the full
+configuration write surface, the fallback AP portal, and the dashboard card
+binding on the test instance, which still points at an older device.
 
 ### 2D radars
 

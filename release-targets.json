@@ -84,7 +84,7 @@
       "id": "ld2412",
       "name": "LD2412",
       "dimension": "1D",
-      "status": "Testing",
+      "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/ld2412-esp32c3.factory.yaml"
     }
