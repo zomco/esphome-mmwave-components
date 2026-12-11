@@ -79,6 +79,14 @@
       "status": "Completed",
       "chipFamily": "ESP32-C3",
       "config": "tests/rd03e-esp32c3.factory.yaml"
+    },
+    {
+      "id": "ld2412",
+      "name": "LD2412",
+      "dimension": "1D",
+      "status": "Testing",
+      "chipFamily": "ESP32-C3",
+      "config": "tests/ld2412-esp32c3.factory.yaml"
     }
   ],
   "boards": [

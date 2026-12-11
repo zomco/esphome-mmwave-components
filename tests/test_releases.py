@@ -1232,7 +1232,7 @@ class Rd03eFactoryStampTest(unittest.TestCase):
 
 
 class Ld2412FactoryStampTest(unittest.TestCase):
-    """LD2412 factory stamps its own channel. It is not a release target."""
+    """LD2412 factory stamps its own channel. The catalog entry is prepared with status Testing; Completed needs the Home Assistant and card check plus maintainer approval."""
 
     FACTORY_REL = 'tests/ld2412-esp32c3.factory.yaml'
     VERSION = 'v0.0.0-alpha.999'
@@ -1396,6 +1396,24 @@ class Ld2412FactoryStampTest(unittest.TestCase):
                     r.stamp(self.FACTORY_REL, self.VERSION)
             finally:
                 r.ROOT = orig_root
+
+    def test_catalog_entry_is_prepared_but_not_completed(self):
+        data = r.read(ROOT / 'release-targets.json')
+        entry = next(item for item in data['radars'] if item['id'] == 'ld2412')
+        self.assertEqual(entry['status'], 'Testing')
+        self.assertEqual(entry['dimension'], '1D')
+        self.assertEqual(entry['chipFamily'], 'ESP32-C3')
+        self.assertEqual(entry['config'], self.FACTORY_REL)
+        models, _boards = r.catalog()
+        self.assertNotIn('ld2412', [m['id'] for m in models])
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        self.assertRegex(readme, r'(?mi)^\|\s*LD2412\s*\|[^\n]*\|\s*Testing\s*\|\s*$')
+        self.assertNotRegex(readme, r'(?mi)^\|\s*LD2412\s*\|[^\n]*\|\s*Completed\s*\|\s*$')
+
+    def test_factory_has_no_ble_improv(self):
+        text = (ROOT / self.FACTORY_REL).read_text(encoding='utf-8')
+        self.assertNotIn('esp32_improv:', text)
+        self.assertNotIn('improv_serial:', text)
 
 
 class Ld2453FactoryStampTest(unittest.TestCase):
