@@ -843,7 +843,8 @@ void Service::push_log_at(const char *message, uint32_t sample_ms, const char *l
       const unsigned char c = static_cast<unsigned char>(message[i]);
       if (c == 0x1B) {
         size_t j = i + 1;
-        while (message[j] != 0 && !((message[j] >= 'A' && message[j] <= 'Z') || (message[j] >= 'a' && message[j] <= 'z')))
+        while (message[j] != 0 &&
+               !((message[j] >= 'A' && message[j] <= 'Z') || (message[j] >= 'a' && message[j] <= 'z')))
           j++;
         if (message[j] == 0)
           break;  // unterminated escape: drop the rest of the line

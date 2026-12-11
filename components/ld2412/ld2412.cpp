@@ -139,7 +139,8 @@ void ld2412Component::service_recovery_(uint32_t now) {
   }
   if (this->recovery_tries_ >= RECOVERY_MAX_TRIES)
     return;
-  if (this->recovery_sent_ && static_cast<int32_t>(now - this->recovery_started_ms_) < static_cast<int32_t>(RECOVERY_RETRY_MS))
+  if (this->recovery_sent_ &&
+      static_cast<int32_t>(now - this->recovery_started_ms_) < static_cast<int32_t>(RECOVERY_RETRY_MS))
     return;
   this->recovery_sent_ = true;
   this->recovery_started_ms_ = now;
@@ -240,8 +241,8 @@ void ld2412Component::consume_frames_() {
     }
     if (this->buffer_pos_ < 6)
       return;
-    const uint16_t inner = static_cast<uint16_t>(this->buffer_data_[4]) |
-                           (static_cast<uint16_t>(this->buffer_data_[5]) << 8);
+    const uint16_t inner =
+        static_cast<uint16_t>(this->buffer_data_[4]) | (static_cast<uint16_t>(this->buffer_data_[5]) << 8);
     const size_t total = static_cast<size_t>(6 + inner + HEADER_FOOTER_SIZE);
     if (inner < 4 || total > MAX_LINE_LENGTH - 1) {
       std::memmove(this->buffer_data_, this->buffer_data_ + 1, this->buffer_pos_ - 1);
@@ -462,8 +463,8 @@ void ld2412Component::handle_periodic_data_(size_t frame_len) {
     distance_known = true;
   }
   if (this->detection_distance_sensor_ != nullptr) {
-    this->detection_distance_sensor_->publish_state(
-        distance_known ? static_cast<float>(detection_distance) : std::numeric_limits<float>::quiet_NaN());
+    this->detection_distance_sensor_->publish_state(distance_known ? static_cast<float>(detection_distance)
+                                                                   : std::numeric_limits<float>::quiet_NaN());
   }
 
   if (engineering_mode) {

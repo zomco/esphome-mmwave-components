@@ -1339,6 +1339,8 @@ class Ld2412FactoryStampTest(unittest.TestCase):
         import subprocess
         import sys
 
+        if importlib.util.find_spec('esphome') is None:
+            self.skipTest('esphome is not importable in this environment')
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._copy_tree(root)
@@ -1364,6 +1366,8 @@ class Ld2412FactoryStampTest(unittest.TestCase):
         import subprocess
         import sys
 
+        if importlib.util.find_spec('esphome') is None:
+            self.skipTest('esphome is not importable in this environment')
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._copy_tree(root)
